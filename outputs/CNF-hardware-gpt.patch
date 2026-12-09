@@ -1,0 +1,196 @@
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index 0249c19..6c70673 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -31,6 +31,10 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
++    } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
++        let exports = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo output directory")).join("agility-gpt.def");
++        std::fs::write(&exports, "EXPORTS\nD3D12SDKVersion DATA\nD3D12SDKPath DATA\n").expect("write Agility exports");
++        println!("cargo:rustc-link-arg-bins={}", exports.display());
+     }
+     replacements();
+ }
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 3e19728..22fe140 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -22,12 +22,25 @@ pub fn run(
+     larp_hle::modules::lifecycle::wait_for_previous();
+     let cfg = larp_core::Config::load()?;
+     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+-    let prepared = larp_loader::prepare(&original)?;
++    let mut prepared = larp_loader::prepare(&original)?;
+     let hash = prepared.original_hash.to_hex();
+     match larp_game::identify(&hash) {
+         Some(build) => println!("build          {} ({hash})", build.label),
+         None => println!("build          unknown ({hash})"),
+     }
++    if matches!(console, Console::SeriesX)
++        && hash.as_str() == larp_game::SERIES_MASTER
++        && std::env::var("LARP_RESOLUTION").is_ok_and(|s| s.trim().eq_ignore_ascii_case("2560x1440"))
++    {
++        // Darner native_1440p: two tiled 4K UI surfaces and two tiled 1440p
++        // output targets take 94 MiB rounded to the title's 2 MiB boundary.
++        let at = prepared.info.rva_to_file_offset(0x0247_ad4a).context("missing retail UI pool")? as usize;
++        let operand = prepared.bytes.get_mut(at..at + 5).context("truncated retail UI pool")?;
++        anyhow::ensure!(operand == [0xb9, 0, 0, 0, 4], "unexpected retail UI pool initializer");
++        operand[1..].copy_from_slice(&(94u32 << 20).to_le_bytes());
++        larp_hle::settings::enable_1440p_ui();
++        println!("UI layout      3840x2160 canvas, 2560x1440 targets, 94 MiB pool");
++    }
+ 
+     let images = cfg.cache_subdir("images")?;
+     larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+diff --git a/crates/larp-game/src/hooks.rs b/crates/larp-game/src/hooks.rs
+index ff8a8f0..31414c1 100644
+--- a/crates/larp-game/src/hooks.rs
++++ b/crates/larp-game/src/hooks.rs
+@@ -1180,7 +1180,7 @@ pub struct Hooks {
+ }
+ 
+ const HOOKS: &[Hooks] = &[Hooks {
+-    blake3: "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93",
++    blake3: crate::SERIES_MASTER,
+     constant_alignments: &[0x4D9_F530, 0x4EE_CCD0, 0x3_78DD, 0x4_C11D, 0x248_D6ED, 0x248_D79D],
+     pieces: Some(Pieces {
+         create: Function {
+diff --git a/crates/larp-game/src/lib.rs b/crates/larp-game/src/lib.rs
+index 433d1f1..8ccc2ed 100644
+--- a/crates/larp-game/src/lib.rs
++++ b/crates/larp-game/src/lib.rs
+@@ -17,8 +17,9 @@ pub struct KnownBuild {
+     pub blake3: &'static str,
+ }
+ 
+-/// Builds we support. Empty until the executable is available.
+-pub const KNOWN_BUILDS: &[KnownBuild] = &[];
++pub const SERIES_MASTER: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
++/// Retail executable covered by the hook table.
++pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild { label: "Xbox Series master", blake3: SERIES_MASTER }];
+ 
+ /// Looks up a build by the BLAKE3 hash of its executable.
+ pub fn identify(blake3_hex: &str) -> Option<&'static KnownBuild> {
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 391216f..ab08e07 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -222,7 +222,7 @@ pub const SETTINGS: &[Setting] = &[
+         // target interval and the game timer's least step from it at
+         // every apply.
+         target: field(0x660, Kind::U32),
+-        choices: &[c("30", 30.0), c("40", 40.0), c("60", 60.0)],
++        choices: &[c("30", 30.0), c("40", 40.0), c("45", 45.0), c("50", 50.0), c("60", 60.0)],
+         when: When::Now,
+         env: Some("LARP_FRAME_RATE"),
+     },
+diff --git a/crates/larp-gpu/build.rs b/crates/larp-gpu/build.rs
+index a18e7ed..dbab819 100644
+--- a/crates/larp-gpu/build.rs
++++ b/crates/larp-gpu/build.rs
+@@ -14,4 +14,7 @@ fn main() {
+         .file("d3d12ma/shim.cpp")
+         .warnings(false)
+         .compile("larp_d3d12ma");
++    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
++        println!("cargo:rustc-link-lib=uuid");
++    }
+ }
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index f81eeed..6790362 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -808,9 +808,16 @@ fn queue(p: &Arc<Pending>) {
+ /// At the title's creation of a pipeline: the one with its key, queued for
+ /// the workers. The first creation starts the listed ones ([`listed`]).
+ pub(crate) fn created(p: Pending) -> Arc<Pending> {
++    static ON_DEMAND: OnceLock<bool> = OnceLock::new();
++    let on_demand = *ON_DEMAND.get_or_init(|| std::env::var("LARP_PIPELINES_ON_DEMAND").as_deref() == Ok("1"));
++    CREATED[usize::from(p.computes())].fetch_add(1, Ordering::Relaxed);
++    if on_demand {
++        // ready() schedules and waits for the actual pipeline on its first draw.
++        // Avoid compiling unused permutations or holding menu input for them.
++        return shared(p);
++    }
+     static LISTED: std::sync::Once = std::sync::Once::new();
+     LISTED.call_once(listed);
+-    CREATED[usize::from(p.computes())].fetch_add(1, Ordering::Relaxed);
+     let p = shared(p);
+     queue(&p);
+     p
+@@ -1167,7 +1174,12 @@ fn next() -> Arc<Pending> {
+ /// 83,579 listed pipelines anew in 253 s.
+ fn worker_count() -> usize {
+     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
+-    let workers = (logical * 3 / 4).clamp(2, 24);
++    let automatic = (logical * 3 / 4).clamp(2, 24);
++    let workers = std::env::var("LARP_PIPELINE_WORKERS")
++        .ok()
++        .and_then(|value| value.parse::<usize>().ok())
++        .filter(|count| (1..=automatic).contains(count))
++        .unwrap_or(automatic);
+     tracing::info!(workers, "host pipeline workers: started");
+     workers
+ }
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 3930194..6a1414f 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -152,7 +152,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             .trim()
+             .parse::<f64>()
+             .ok()
+-            .filter(|v| (0.33..=1.0).contains(v)),
++            .filter(|v| (0.33..=1.0).contains(v))
++            .or_else(|| s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value)),
+         Target::Field { .. } => text
+             .trim()
+             .parse::<u32>()
+@@ -525,6 +526,31 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+     }
+ }
+ 
++static LEGACY_UI_1440P: std::sync::OnceLock<()> = std::sync::OnceLock::new();
++
++/// Enabled only after the loader prepared the matching retail UI memory pool.
++pub fn enable_1440p_ui() {
++    LEGACY_UI_1440P.get_or_init(|| ());
++}
++
++#[cfg(test)]
++mod profile_tests {
++    use super::*;
++
++    #[test]
++    fn retail_1440p_keeps_full_size_ui_and_output_targets_separate() {
++        let mut block = [0u8; BLOCK_SIZE];
++        let target = SETTINGS.iter().find(|s| s.key == "resolution").unwrap().target;
++        enable_1440p_ui();
++        // SAFETY: a private, full-sized settings block for this call.
++        unsafe { put(block.as_mut_ptr(), target, size(2560, 1440)) };
++        let field = |at| u32::from_le_bytes(block[at..at + 4].try_into().unwrap());
++        assert_eq!(block[0x638], 1);
++        assert_eq!((field(0x63c), field(0x640)), (3840, 2160));
++        assert_eq!((field(0x654), field(0x658)), (2560, 1440));
++    }
++}
++
+ /// Puts an option's value into a settings block; nothing for one of the
+ /// layer's own options.
+ ///
+@@ -537,6 +563,13 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+             Target::Field { at, kind } => write(block, at, kind, v),
+             Target::OutputSize { width_at, height_at } => {
+                 let (w, h) = size_of(v);
++                if (w, h) == (2560, 1440) && LEGACY_UI_1440P.get().is_some() {
++                    // Darner's Series S layout fields, inside the same retail
++                    // video settings block as width_at and height_at.
++                    write(block, 0x638, Kind::Bool, 1.0);
++                    write(block, 0x63c, Kind::U32, 3840.0);
++                    write(block, 0x640, Kind::U32, 2160.0);
++                }
+                 write(block, width_at, Kind::U32, f64::from(w));
+                 write(block, height_at, Kind::U32, f64::from(h));
+             }

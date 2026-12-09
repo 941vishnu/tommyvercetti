@@ -1,0 +1,347 @@
+75 FPS WITHOUT QUALITY COMPROMISE — 90 FPS HEADROOM PLAN
+Evidence reviewed 8 December 2026 (Asia/Kolkata)
+Lead: Codex. Specialist reviews: Google Antigravity/Gemini CLI.
+Status: investigation and plan completed; implementation and live qualification not performed.
+
+DECISION
+
+Use top-down measurement to select bottom-up, individually validated changes in the existing CNF/Larp fork. Do not start with a full rewrite or replace the working build with a newer release. The architecture already executes the title's x86-64 instructions natively; optimization must address Xbox API/D3D12.X translation, shader translation, resource ownership, discrete-memory traffic, synchronization, and the title's own workloads.
+
+Engineering target: 90 actual game-rendered FPS (11.111 ms/frame) for headroom. Release requirement: sustain 75 actual game-rendered FPS (13.333 ms/frame), without artifacts or hidden quality reductions. Generated/displayed frame counts cannot substitute for rendered frames. This is a target, not a performance result or a guarantee that this hardware can meet it at every quality level.
+
+Image-quality assumption for this plan: native 2560x1440, full intended visual fidelity, FG off. The user has been asked whether FSR Quality is acceptable; until answered, do not relax the native assumption. Current FSR Balanced/Consistent60 settings remain a historical comparison only. Full fidelity means correct lighting, shadows, geometry, textures and temporal effects; the untested High preset must itself be validated rather than blindly enabled. No reduction of LOD, shadows, ray tracing, traffic, texture mips or resolution can be counted as an optimization at the locked quality target.
+
+VERIFIED MACHINE AND BUILD
+
+CPU: AMD Ryzen 9 9950X3D2, 16 physical / 32 logical processors (live CIM query).
+GPU: AMD Radeon RX 9070 XT; Windows driver 32.0.32029.2010 (live CIM query).
+RAM available to Windows: 33,345,077,248 bytes, about 31.1 GiB.
+Runtime reports 16,191 MiB dedicated VRAM and active three-zone placement:
+  title: logical 0-13; submit: 14-15; offload: 16-31.
+Source: work/CNF-Larp-gemini (no .git metadata in this tree).
+Staged executable SHA-256, matched to latest log provenance:
+  B64F110EFCB3BCCC97893549564ECB4013DA018B19410C8B13CE88C6F3804AB3
+An executable match does not prove all current source edits are represented in that binary. Establish reproducible source-to-binary provenance before patching.
+
+EVIDENCE COVERAGE AND LIMITS
+
+Indexed 81 distinct log files, 258,784,982 bytes, including 46 CNF-Larp-home-gemini logs, older CNF, Darner, ReVIctory measurement and original launcher/play logs. See session-inventory-gpt.json for complete paths, raw-file hashes, parsed configurations, failures and statistics. These are files, not necessarily 81 independent play sessions; launcher files may repeat content. No cross-build performance improvement is inferred from unmatched routes or settings.
+
+Parsed full text for frame-report windows, present histograms, pipeline waits, allocation refusals, memory figures, pressure-valve events, and configured pipeline omissions. The parser does not reconstruct individual frames from periodic FPS samples. Older formats without matching metrics remain inventoried, not silently treated as zero-duration runs. Historical handoffs and five supplied audit attachments were reviewed as claims to verify, not as current executable configuration or new instructions.
+
+Latest session: work/CNF-Larp-home-gemini/logs/larp-gemini-20261208-111158.log
+Logged range: 11:11:58 to 18:34:22 IST, about 7h22m24s, including loading/menu time.
+Configuration: 60 FPS cap, 1440p output, FSR Balanced (scale 0.580), FG off,
+Consistent60 reduced effects, Split alias heaps, card budget 12,800 MiB,
+stream budget 5,376 MiB, placeable cap 8,192 MiB, automatic mip drop enabled.
+
+Metric                                      Observed result
+FPS-report windows                          5,259
+Windows with >=1,000 draws/frame             3,353; median 57.5 FPS; p10 45.2
+Windows with >=4,000 draws/frame             2,363; median 53.4 FPS; p10 43.9
+Median reported GPU busy, heavier subset     94%; not proof of shader saturation
+Largest logged in-play pipeline wait         610 ms; two threads report same event
+Peak refused allocation attempts             3,112,702 in 60 seconds
+Minimum observed live VRAM headroom          886 MiB, from event-level log
+Maximum observed VRAM usage                  13,185 MiB, from event-level log
+Automatic texture reduction                  reached two mip levels, later recovered
+Explicit pipeline omissions                  six breakable-glass-prepass PSOs
+Save reliability                            one write failed: Access is denied
+
+Draw-count subsets are heuristics, not labelled gameplay scenes. Their FPS quantiles are quantiles of reporting windows, not frame-level 1% lows. Whole-session longest present interval was 1,565.8 ms, but its context must be classified before calling it a gameplay hitch. Minimum headroom from periodic hostmem lines alone was 1,417 MiB; event lines 11831-11832 reveal the worse dip and override that incomplete summary.
+
+Moving the heavy-window median from 53.4 to 75 FPS requires about 40% more throughput (28.8% less frame time); to 90 requires about 69% more throughput (40.7% less frame time). The slow-window p10 of 43.9 FPS needs about 71% more throughput to reach 75. These estimates are scale indicators, not forecasts; the strict native-quality baseline may cost more than the historical Balanced run.
+
+SOURCE-VERIFIED FINDINGS
+
+Paths below are relative to work/CNF-Larp-gemini unless stated otherwise.
+
+1. The 610 ms pipeline wait is real; its root cause remains unmeasured.
+   pipeline/make.rs:747-790 waits or claims the pipeline; ready():519-561
+   chooses budgeted behavior first and the default wait-all path afterward.
+   The 4 ms option is not a universal bound, and some first-use paths may
+   omit a draw. Reducing this timeout can exchange stalls for corruption.
+   Add timing for each pipeline across ALL workers before deciding a fix.
+
+2. Existing driver-duration counters cannot explain that stalled worker.
+   crates/larp-gpu/src/pipeline/blobs.rs:393-440 uses thread-local IN_PLAY_NOW.
+   make_here():1028 wraps in_play; background workers at make.rs:1792 call
+   p.make() directly. The <=0.7 ms driver figure therefore does not establish
+   the creation time of a pipeline made by a background worker. Do not
+   conclude that compilation is ruled out or that scheduling explains 610 ms.
+   make.rs:137-139 and 216-219 lock DONE before notify_all; a proposed missing-
+   mutex explanation was not supported by inspection. Priority inversion,
+   driver work, I/O, queue delay, and other stalls remain hypotheses.
+
+3. Streaming pressure threatens correctness as well as speed.
+   pager.rs:1105 counts refused CALL ATTEMPTS and their sizes. Repeated
+   attempts are not distinct assets or terabytes of actual unique demand.
+   line 23210 of the latest log reports 5,043.5 MiB use against 5,376 MiB;
+   a refusal with global space remaining can reflect category/size demand.
+   Identify request identity, category, retry cause and CPU cost before
+   changing admission policy. Automatic mip dropping demonstrably activated.
+
+4. A concrete placement race is a transplant candidate.
+   cardmem.rs:432-448 separately loads/checks PLACED_SINCE then fetch_adds.
+   Concurrent callers can both pass the same remaining capacity check.
+   AMD upstream b53f699e uses atomic reservation. Adapt its principle to BOTH
+   local caps, preserving soft-pressure policy. Also audit look():302 resetting
+   the counter against concurrent reservations; one CAS alone does not prove
+   epoch/reset accounting is sound. This race is not proven to cause the
+   observed streaming refusals, which use a different admission path.
+
+5. Tile-map ordering needs a targeted audit.
+   sparse.rs:700-708 sends map/unmap operations and signals geometry mapping.
+   The upstream opposite dependency tiles_behind_copies is absent by symbol
+   and corresponding call-path inspection. The local file has custom idle
+   batching/coalescing, so apply the ordering principle to maps, unmaps, and
+   dead buffers while preserving that logic. Prove fence ordering cannot
+   introduce a cycle; validate even when the launcher says ONE_QUEUE=1.
+
+6. Several proposed improvements already exist.
+   Descriptor retirement-before-reuse: descriptor/host.rs:4220 give_back,
+   called from HostHeap::release, with concurrency tests around 5136-5158.
+   CPU three-zone split: larp-hle/src/modules/placement.rs:175-250, 312-339.
+   Retention of previously drawn PSOs and commit guard: make.rs:174-209.
+   Adapter/driver/PIX-scoped Windows blobs: pipeline/blobs.rs:17, 77-108.
+   DXGI budget notification and independent placement cap: cardmem.rs:239-332.
+   GPU-zone timestamps: cardzones.rs; CPU/title timing: framewaits.rs.
+   Build on these instead of adding parallel mechanisms.
+
+7. Existing counters are not a visual pass certificate.
+   Zero periodically reported missing-host-pipeline draws coexists with six
+   intentionally omitted glass PSOs (latest log:205-210). Temporary texture
+   quality drops also occurred. A no-compromise build needs a correct solution
+   for required glass work, not simply a disabled crash guard. Some omitted
+   pipelines may not have been used on the route; identify their actual impact.
+   Existing FAST_F16/FAST_MINMAX and shader replacements need visual/semantic
+   validation at the selected reference quality too.
+
+UPSTREAM COMPATIBILITY REVIEW
+
+Fetched public commit/release metadata and selected source snapshots without
+changing the working trees. Exact patch records: upstream-patches-gpt.json.
+
+AMD larp-amd main 6b5c936a, release amd-4.6.1:
+  https://github.com/iceboerg00/larp-amd/releases/tag/amd-4.6.1
+  b53f699e atomic placement: ADAPT, preserving local two-cap/epoch accounting.
+  be97eb58 copy-before-tile mapping: AUDIT/PORT with local batching and fences.
+  c7d9aa16 descriptor reference retirement: ALREADY PRESENT locally; retain.
+  Compiler-crash guard that skips a pipeline: not a no-artifact solution.
+  Frame-generation fixes do not raise actual rendered FPS with FG off.
+
+LarpCity main 9b3d8db9 (renamed from gamingwithhomie/larp):
+  https://github.com/larpcity/larp
+  v1.2.6-rc.1 is a Windows NVIDIA release candidate, not an AMD upgrade verdict.
+  Fence-lifetime patch 6e1c82a2: targeted compatibility audit candidate.
+  Cache publication 1cfbb4d7: optional converter-cache reliability candidate;
+  patch changes larp-pipeline/src/cache.rs, not proof of a PSO-wait fix.
+  Source-local cache code differs; do not assume drop-in applicability.
+  9b3d8db9 reciprocal rounding: artifact-specific shader reference, with cost
+  and cache impact; require an AMD reproducer before prioritizing.
+  https://github.com/larpcity/larp/issues/3285 documents a current performance/
+  VRAM regression investigation. Newest version is not synonymous with fastest.
+
+ReVIctory main c57b0681, release v0.9.0:
+  https://github.com/ReTerryDavis/ReVIctory/releases/tag/v0.9.0
+  Reviewed patches for HWRT lifetime/barrier fixes and DXIL uniformity.
+  These are architectural references, not direct CNF ports: ReVIctory owns
+  different RT and shader structures. Only adapt a demonstrated applicable
+  invariant or hot-path algorithm, with separate correctness tests.
+
+Original CNF mirror: https://git.gtahub.st/recklessfish/CNF-Larp
+  Live page reports 345fcde; local CNF-Larp-gpt reference is 78a390b with edits.
+  Useful baseline/reference, not the current custom Gemini source lineage.
+Darner: local source/architecture available; public repository endpoint returned
+  404 during this check. Original Marvisak/VIctory returned 451. No claim of
+  a current remote diff for either. Additional forks mentioned in upstream
+  credits are discovery leads, not independently validated candidates here.
+
+ORDERED EXECUTION PLAN
+
+Stage 0 — Freeze provenance, saves and the visual contract.
+Owner: Codex integration; Gemini reviews manifests and test scope.
+  - Snapshot source files, executable/DLL/shader hashes, driver, launcher,
+    settings, environment, cache identity and CPU topology. Establish a clean
+    versioned experimental checkout; keep the current playable install intact.
+  - Back up and hash every save/storage tree before experimental sessions.
+    Use a separate benchmark data directory and test save->exit->reload.
+    Investigate log:6944 access denial with file/handle/security evidence;
+    do not infer an ACL problem or reset permissions globally.
+  - Record monitor refresh/VRR, foreground apps, CPU/GPU temperature/clocks,
+    ReBAR status and C:/D: storage mapping. Do not change drivers/power/BIOS
+    alongside code; those would confound the experiment.
+  - Fix the reference image-quality contract. Capture subtitles, glass,
+    cars/wheels, hair, water, interiors, GI, shadows and UI. Label known
+    defects; a visually broken baseline cannot certify parity.
+Exit: reproducible build/settings identity and intact reloadable save copy.
+
+Stage 1 — Establish the critical path at target quality.
+Owner: Codex telemetry integration; Gemini CPU/PSO and GPU/memory reviewers.
+  - Record an uncapped-throughput run and a 75-cap pacing run on the same
+    route. Launcher 'uncapped' currently maps to 240, not unlimited; log this.
+    Verify the effective title and host limiter values, plus actual FG-off
+    behavior. Never infer 75 support from a menu label alone.
+  - Enable existing LARP_CARD_TIMES for a diagnostic pass, and measure its
+    overhead against a matched normal run. It includes graphics/compute
+    zones but does not directly timestamp copy-queue execution. Use an
+    appropriate host GPU timeline for copy time and cross-queue overlap.
+  - Capture per-present timestamps and a frame/queue correlation ID; join
+    title CPU work, record/translate/submit, fence waits, GPU zones, present
+    and limiter sleeps, streaming and PSO events. Use ETW CPU scheduling for
+    running versus ready-to-run delay and GPU capture for hardware work.
+    Do not sum overlapping CPU/GPU threads into a fictitious frame budget.
+  - Add bounded, low-overhead PSO event spans for request/dequeue/claim,
+    shader readiness, blob read, driver entry/exit, publication and waiter
+    resume on every worker. Record key, thread/CCD, cache result and outcome.
+  - Add per-frame streaming attempts versus unique demands, category/size,
+    successes, retries, latency, eviction/reupload, copy bytes, allocation
+    denials, retire backlog and actual memory budget events. Include current
+    and peak mip level plus omitted-work counters at INFO in release logs.
+  - Avoid per-attempt text logging for a 52,000-attempt/s path. Use counters
+    and an event ring flushed around a hitch; quantify collection overhead.
+Exit: a bottleneck map for each bad scene, with uncertainty clearly marked.
+If required GPU work alone exceeds 13.333 ms, CPU tuning cannot deliver 75.
+
+Stage 2 — Correctness blockers and large hitch prevention.
+Owner: Gemini proposes narrow patches/tests; Codex independently checks each.
+  - Adapt atomic placement and audit mapping/copy ordering one at a time.
+    Test concurrent reservations, overflow, pressure changes and accounting
+    reset; map/unmap in-flight copies, fence lifetime and deadlock absence.
+  - Validate required glass and shader coverage. Treat crash-and-skip,
+    missing required output or auto quality fallback as a failing run.
+  - Use Stage 1 PSO evidence to select the actual remedy: broader safe
+    preload coverage, bounded working-set retention, blob I/O, scheduling
+    or driver/translation correction. Existing retained-drawn cache is
+    preserved. Do not retain every historical PSO on a 32 GB PC blindly.
+  - If worker priority inversion is measured, fix urgency for an already
+    running item or isolate urgent work; don't simply add more workers.
+  - Preserve required dispatch/draw results. Audit first-use timeout and
+    quad fallback paths; no skipped persistent lighting/geometry work may
+    masquerade as shorter latency. Cold/new-state failures remain reported.
+Exit: corrected race invariants, explained/eliminated reproducible long PSO
+waits, no newly missing work. This is not yet proof of sustained 75 FPS.
+Freeze a new correctness-qualified baseline here. Compare subsequent speed
+changes to that baseline, while retaining the original run as historical
+context. Required synchronization can cost time and cannot be removed merely
+to recover an invalid older benchmark score.
+
+Stage 3 — Stable residency and streaming at full quality.
+Owner: Gemini memory analysis; Codex validates ownership and measurement.
+  - Determine whether refusal amplification is category capacity, request
+    size, fragmentation, actual shortage or repeated polling. Measure CPU
+    cost, unique demanded bytes and time-to-ready before designing changes.
+  - Coalesce duplicate in-flight work and use progress-aware retry only when
+    title API completion/retry semantics permit. Preserve wakeups and demand
+    priority; a delayed retry must not produce a delayed/missing visible asset.
+  - Prefer releasing genuinely unused heaps/cache entries and bounding
+    background retirement work, without premature COM/resource destruction.
+    Bound retained bytes as well as retire time, so deferred release cannot
+    build an unbounded VRAM queue. Detect pressure and drain safely.
+  - Keep separate accounting for mandatory targets/RT, active streaming,
+    cache, placed copies and unattributed driver memory. Tune against the
+    live WDDM budget, not installed 16 GB or a single --card-budget number.
+  - Measure Split alias-heap footprint/barrier cost before considering another
+    layout. Do not combine a stream-budget increase with more VRAM copies.
+    No proposed 6.6-7.2 GiB stream-budget jump is justified by current evidence.
+  - Full-quality qualification has no automatic mip fallback. Under external
+    VRAM pressure, fail the target/report resource insufficiency rather than
+    silently reducing detail. Test deterministic budget signals plus real
+    external GPU allocations in a controlled stress run, not during normal play.
+Exit: required assets ready, no sustained refusal amplification, bounded
+memory/retirement and no paging cliff or quality reduction across the route.
+
+Stage 4 — Sustained throughput on this CPU/GPU.
+Order within this stage is selected by the measured critical path.
+  GPU-bound: rank the top graphics/compute/RT/upscale zones. Eliminate proven
+  duplicate work, excess copy traffic and barriers without removing hazards.
+  Examine translation-generated divergence, lane assumptions, register
+  pressure and occupancy. Preserve Xbox wave/ballot/FP16 semantics; global
+  Wave32 forcing or approximate arithmetic is not an accepted shortcut.
+  Benchmark queue overlap only after correctness gates; the prior multi-queue
+  TDR history makes it a later experiment. Keep dependency DAG and capture
+  proof for any barrier narrowing. Profile RT build/update and indirect work
+  before adapting ReVIctory concepts.
+
+  CPU-bound: measure title, recording, relay/land, submit, DirectStorage and
+  PSO worker running/ready time and cross-CCD sharing. Compare current
+  0-13/14-15/16-31 layout against a controlled alternative. Test recording
+  concurrency 4/6/8, then worker concurrency separately. A dedicated physical
+  submit core and more thread utilization are means, not success metrics.
+  Do not presume 100% CPU utilization improves a critical-path workload.
+  Retain CPU memoization only with correct invalidation/lifetime and measured
+  savings. Profile existing fast paths before adding lock-free structures.
+Exit: measured reductions in dominant frame work without quality, crash or
+tail-latency regressions. Record savings in milliseconds, not guessed FPS.
+
+Stage 5 — Acceptance and packaging.
+Owner: Codex judges evidence; Gemini adversarially reviews results.
+  - At least three alternating A/B repetitions of the same 3-5 minute route
+    for each change, with identical saves, camera/time/weather and warmed
+    cache state; record cold/new-area runs separately. Keep failed runs.
+  - Route suite: city traffic/driving; club/crowd/mirrors; water/rain/glass;
+    subtitle toggles and cutscenes; vehicle closeups; fast district traversal;
+    loading/save transitions. Check physics, animation speed, input/audio sync
+    and gameplay timing above 60 FPS, not just renderer FPS.
+  - Final multi-scene route plus at least a 60-minute soak and multiple
+    restarts at the locked quality. No device loss, failed saves, corrupted
+    resources, required-work omissions or dynamic quality reductions.
+  - Report median, p95/p99/p99.9, max, all >11.111/13.333/16.667/25/50 ms
+    events, consecutive slow frames and their causes. Define the method for
+    1%/0.1% lows; neither percentile alone proves a no-drops floor.
+  - Throughput/headroom gate: aim for <=11.111 ms median actual rendered-frame
+    interval uncapped in EACH defined heavy segment as well as across the
+    suite, and no >13.333 ms gameplay intervals
+    in the defined qualification workload. Every miss remains a failure of
+    the strict floor; do not silently replace this with '99% of frames'.
+  - 75-cap pacing is a separate check at 13.333 ms nominal cadence. Report
+    scheduler/measurement jitter and actual displayed repeats explicitly;
+    choose any measurement tolerance before testing, never after a failure.
+    Loading screens may be separately labelled, but unexplained traversal,
+    shader and streaming hitches cannot be excluded as 'warmup'.
+    Check repeated route loops for a memory/retirement plateau after warmup;
+    track working set, commit, live VRAM, driver residual, pending retire bytes,
+    unique required demand and asset readiness. Positive growth beyond run
+    noise, repeated missed asset deadlines, or new save failures reject the
+    candidate. Set numerical memory limits from the measured required working
+    set and minimum live budget before qualification, not arbitrary GB values.
+  - An observed zero-miss test validates that test scope; it cannot prove an
+    eternal no-drop guarantee for every game state and background workload.
+  - Package only a qualifying candidate, with -gpt suffix, exact manifests,
+    backed-up saves, rollback launcher and separate caches where compatibility
+    requires. If it misses the target, keep the target unchanged and report
+    measured limits and the next proven bottleneck.
+
+GEMINI REVIEW ADJUDICATION
+
+Three completed specialist reviews cover CPU/PSO, memory/GPU, and upstream
+compatibility. Initial attempts to let Gemini read files failed because its
+headless command permission was denied; successful reviews used bounded
+evidence packets with tool use disabled. Raw outputs are retained beside
+this plan for transparency; they are proposals, not authoritative findings.
+
+Codex rejected or qualified: attributing a background PSO stall to the
+title-only driver counters; claiming a missing DONE mutex; treating allocation
+attempts as unique bytes; claiming absence of the descriptor fix; using
+periodic hostmem minima as a full-session pressure floor; arbitrary stream-
+budget jumps; and equating a p99 target with zero dropped frames. Fourth
+Gemini challenge review receives these corrections. This plan is the
+source-checked decision document and supersedes contradictory raw reviews.
+The final challenge review is complete. Accepted additions: re-baseline after
+correctness fixes and judge headroom per heavy segment. Rejected: assuming an
+omitted glass PSO necessarily caused a hitch on this route; its usage/impact
+requires measurement. A feasibility failure does not authorize relaxing the
+user's quality target. Source-to-binary provenance needs a controlled rebuild
+and reproducible build inputs; byte-identical output may also depend on paths,
+timestamps and toolchain inputs, so a hash mismatch alone is not a source bug.
+
+FIRST IMPLEMENTATION DELIVERABLE
+
+A reproducible, visual-baseline-aware diagnostics build and repeatable capture
+recipe, with per-worker PSO attribution and per-frame memory/quality events.
+Pair it with separately reviewable placement/tile-order correctness patches
+where the audit establishes applicability. Do not claim or name the next
+binary a '75 FPS build' until live tests pass. No implementation, new live GPU
+capture, Xbox dev-kit capture, game launch or performance improvement occurred
+during this planning pass. Game binaries, launchers, saves and caches were not
+modified; only isolated review scripts, snapshots and reports were written.

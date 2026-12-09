@@ -1,0 +1,57 @@
+### Specialist Review & Top-Down Optimization Plan (Report to Codex)
+
+**Feasibility & Baseline Warning:** Reaching **90 rendered FPS (11.11 ms)** with a **75 FPS sustained floor (13.333 ms)** at 1440p (FG OFF, zero artifacts, no quality cuts) on the Ryzen 9950X3D2 (dual 96 MB L3 CCDs) + RX 9070 XT 16 GB + 32 GB RAM is **unproven and cannot be promised until measured**. Current telemetry (`larp-gemini-20261208-111158.log`) is ceiling-clamped at `fps=60` (`log:1,28,60`), reports ~5-second window quantiles rather than frame-level 1%/0.1% lows (`draws_ge_4000`: median 53.4 FPS, p10 43.9 FPS, `maxWindowP99=128`, `maxPresentMs=1565.8`), and already runs reduced `Consistent60` settings vs. title defaults (`Start-CNF-RX9070XT-gemini.ps1:224-246`, `log:60`) plus FSR Balanced (`0.580`, `log:28`). Furthermore, `auto_mip_drop=1` (`log:1`, `Start-CNF-RX9070XT-gemini.ps1:129`) enables closed-loop automatic texture degradation (`cardmem.rs:173-212, 315-334`); even with `dropWindows=0` in this run, leaving it active invalidates any no-compromise visual pass.
+
+---
+
+### Ranked Findings (Existing vs. Missing Behavior)
+
+#### 1. Unattributed Critical Path — Why GPU Busy Alone Is Inadequate
+* **Evidence:** `draws_ge_4000` shows `median_busy=94%` at 53.4 FPS (`log:summary`), `async compute off` (`log:32`), `LARP_ONE_QUEUE=1` (`Start-CNF-RX9070XT-gemini.ps1:121`), 6 subrender workers (`log:32`), and 3-zone L3 thread placement (`title_cores=0-13`, `submit_core=14-15`, `offload_ccd=16-31`, `log:27`).
+* **Why `median_busy=94%` misleads:** High GPU busy does not isolate pure shader/ALU saturation. It conflates useful shading with memory-stall cycles (PCIe fetches when host-RAM fallbacks occur), pipeline/alias/UAV barrier bubbles, single-queue graphics/compute serialization, and DMA copy overhead. Conversely, ~5-second window averages hide transient CPU submission/recording stalls (`maxPresentMs=1565.8`) that dominate true frame-level lows.
+* **Existing vs. Missing:** *Existing:* 3-zone 9950X3D2 topology (`log:27`), `LARP_OPT_*` CPU/copy/list fast paths (`Start-CNF-RX9070XT-gemini.ps1:131-139`), coarse ~5 s FPS/busy logs. *Missing:* per-frame critical-path ownership (CPU record/submit/wait vs. GPU pass/barrier/copy/idle timestamps) and hardware-level RDNA 4 stall profiling.
+
+#### 2. Streamed Memory Refusal Retry Storm (Call Attempts != Unique Demand)
+* **Evidence:** `refusalWindows=9`; worst 60 s window logged **3,112,702 refusals** totaling **401,493.2 MB** for title budget (`0` for arena room) at `5043.5 / 5376.0 MB` used (`log:23210`). In `pager.rs:1099-1108`, every failed allocation call increments `REFUSED_BUDGET` by 1 and adds `bytes` directly to `REFUSED_BUDGET_BYTES`; `pager.rs:1173-1206` reports only that aggregate sum.
+* **Diagnosis:** ~51,878 refusals/sec is a tight polling/retry storm, **not** 401 GB of unique asset demand. With 332.5 MB free in a 5,376 MB budget while the adapter has 16,191 MB (`log:37`) and `vramUsedMax=12,688 MB`, repeated failed requests burn CPU/lock cycles and risk low-LOD or missing streamed assets (`pager.rs:1195-1196`).
+* **Existing vs. Missing:** *Existing:* 60 s aggregate refusal logging (`pager.rs:1180-1206`). *Missing:* deduplicated unique request/asset/size tracking, per-frame retry rates, eviction/churn counters, and headroom-validated stream budget sizing.
+
+#### 3. UMA-to-Discrete Memory Mismatch, Soft-Pressure Spills & Alias Pool Barriers
+* **Evidence:** `minLiveHeadroom=1417 MB` (`log:summary`), breaching `SOFT_HEADROOM_FLOOR` (1,500 MiB, `cardmem.rs:274, 311`). When `soft_pressure()` is true, `may_place()` (`cardmem.rs:432-435`) unconditionally refuses VRAM placement, pushing title memory copies into system RAM (`crate::shadow`). Launcher sets `card_budget_mb=12800`, `place_cap_mb=8192`, `upload_ceiling_mb=2048`, `LARP_WINDOW_MAPPED_MB=3072`, `alias_mode=Split` (`log:1`, `Start-CNF-RX9070XT-gemini.ps1:125-128, 140`).
+* **Diagnosis:** Xbox D3D12.X assumes coherent UMA and cheap page aliasing. On discrete RX 9070 XT, spilling placed resources to system RAM creates hidden PCIe read stalls (inflating GPU busy without useful work), while translating aliased pools and CPU-visible memory windows incurs upload copies and conservative `AliasingBarrier`/synchronization flushes.
+* **Existing vs. Missing:** *Existing:* DXGI budget-change notification thread (`cardmem.rs:242-272`), decoupled `place_cap_mb` (`cardmem.rs:422-448`), and `alias_mode=Split` (`log:1`, `cardmem.rs:450-453`). *Missing:* telemetry for `may_place` denials, system-RAM shadow fallback draw/byte volume, upload/copy queue time, WDDM demotions/evictions, and alias-barrier stall duration.
+
+#### 4. 578–610 ms In-Play Pipeline Waits Despite Sub-Millisecond Blob Creation
+* **Evidence:** 5 in-play waits of 578–610 ms (`blocked_ms_total=4905.5 ms`) on mesh+pixel PSOs (`log:2488, 10631-10632, 17423-17424`). All show `made_by_this_thread=false`, `created_in_play_compiled=0`, and driver blob creation `<=0.7 ms` longest / `<=3.0 ms` total—contradicting `LARP_PIPELINE_WAIT_MS=4` (`Start-CNF-RX9070XT-gemini.ps1:120`).
+* **Diagnosis:** The stall is **not** shader compilation; it points to cross-thread lock contention, offload-queue head-of-line blocking on `offload_ccd=16-31`, or a wait-path bug bypassing the 4 ms budget, directly threatening the 13.333 ms floor.
+* **Existing vs. Missing:** *Existing:* PSO blob cache, `LARP_KEEP_DRAWN_PIPELINES=1`, `LARP_PRELOAD_THREADS` (`Start-CNF-RX9070XT-gemini.ps1:153-155`). *Missing:* breakdown of wait time (mutex vs. worker queue vs. disk I/O vs. driver) and preload coverage for late mesh+pixel states.
+
+#### 5. Execution Efficiency & Operational Hygiene
+* **Evidence:** `LARP_ONE_QUEUE=1` / `async compute off` (`log:32`), global `wave=64` (`log:39`), `antilag2=0` (`log:1`), `xgamesave` `Access is denied` (`log:6944`), missing `SDL3.dll` (`log:57`).
+* **Existing vs. Missing:** *Existing:* Fast F16/minmax flags (`Start-CNF-RX9070XT-gemini.ps1:123-124`). *Missing:* RDNA 4 multi-queue/async-compute overlap measurements, per-stage Wave32 vs. Wave64 validation (only where shader semantics do not require Wave64), and save-directory permission fix.
+
+---
+
+### Top-Down Measurement & Experiment Plan
+
+#### Phase 0 — Mandatory Instrumentation Before Tuning
+Lock a repeatable 3–5 min benchmark traversal at the agreed **reference visual preset** with `LARP_FRAME_RATE=0` (uncapped), `LARP_FRAME_GENERATION=off`, and **`LARP_AUTO_TEXTURE_DROP=0`**. Collect:
+1. **Frame-level pacing:** PresentMon/ETW per-frame frametimes (median, p95, p99, p99.9, max, % frames >11.11 ms and >13.333 ms). Never substitute ~5 s log quantiles.
+2. **Critical-path ownership:** Per-frame CPU record/submit/present spans + GPU pass timestamps + Radeon GPU Profiler (RGP) captures on heavy (`draws>=4000`) frames separating active shading, memory stalls, barrier drains, and copy time.
+3. **Retry-storm counters (`pager.rs`):** Per-frame total refusals vs. unique `(size/caller/handle)` attempts, retry multiplicity, and free-list fragmentation.
+4. **Copy & residency counters (`cardmem.rs`/hostmem):** Per-frame `may_place` denial count/bytes, shadow-RAM resident bytes touched by GPU, upload bytes/ms, WDDM eviction/budget-event counts, and alias-barrier count/GPU bubble ms.
+5. **PSO wait breakdown:** Timestamp lock acquire, worker enqueue, worker start, and driver return for `made_by_this_thread=false` waits.
+
+#### Ordered Experiments (One Variable Per Run; No Skipped Draws or Semantic Changes)
+* **E1 — Eliminate Retry Storm & Fix Residency:** Using Phase 0 residency telemetry, test raising `stream_budget_mb` (e.g., 5,376 -> 6,656 / 7,168 MB) and tuning `card_budget_mb` / `place_cap_mb` within 16 GB VRAM, plus backoff/dedup only if safe for title streaming semantics. Measure impact on `refusalWindows`, `may_place` spills, and frame lows.
+* **E2 — Eliminate 578–610 ms PSO Stalls:** Fix the lock/queue serialization exposed by Phase 0 and expand preload coverage for mesh+pixel PSOs.
+* **E3 — RDNA 4 Queue & Barrier Optimization:** Guided by RGP, A/B `LARP_ONE_QUEUE=0` (`-MultiQueue`) and async compute; eliminate provably redundant `alias_mode=Split` / copy / UAV barriers without removing required memory hazards; coalesce host->device copies.
+* **E4 — Semantic-Preserving Wave & CPU Scaling:** A/B `LARP_HOST_MAX_WAVE=32` vs. `64` strictly for shaders without Wave64 ballot/lane-count requirements (never altering required shader semantics); A/B `LARP_SUBRENDER_WORKERS` (6 vs. 8–12) leveraging 9950X3D2's second 96 MB L3 CCD only if Phase 0 shows CPU recording on the critical path.
+
+---
+
+### Risk & Acceptance Gates
+
+* **Visual Equality Gate (Mandatory):** `LARP_AUTO_TEXTURE_DROP=0` (`dropWindows=0`), locked reference preset (no quality downgrades), zero skipped draws, zero semantic-changing shader edits, pixel/visual diff audit confirming zero artifacts or missing streamed textures, and resolved `xgamesave` ACL failure.
+* **Memory & Stability Gate:** 60-minute soak with zero TDRs/crashes, zero WDDM overcommit paging cliffs, `refusalWindows` near zero, and verified headroom margin without silent mip dropping.
+* **Performance Gate (Per-Frame, FG OFF):** Accept target only if measured per-frame throughput achieves **≥90 FPS median (≤11.11 ms)**, **≥75 FPS sustained p99/1% low (≤13.333 ms)**, and eliminates >50 ms PSO/present stalls. If RGP confirms pure GPU hardware saturation below 90/75 FPS after translation, residency, barrier, and CPU overheads are removed, report the measured ceiling transparently rather than relaxing visual fidelity.

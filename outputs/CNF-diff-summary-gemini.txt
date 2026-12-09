@@ -1,0 +1,338 @@
+# Normalized Codebase Diff: CNF (gamingwithhomie/larp @ 0f03265a) vs ReVIctory-0.60 vs Darner (v2026.12.04.01)
+
+## 1. Scale Summary (.rs source files)
+- CNF (larp):          266 files,  205426 lines
+- ReVIctory-0.60:      372 files,  353471 lines
+- Darner (2026.12.04): 442 files,  508298 lines
+
+## 2. Modules Added / Unique to CNF vs Both ReVIctory-0.60 and Darner (125 files)
+  4945 lines  crates\larp-gpu\src\rt.rs
+  4910 lines  crates\larp-gpu\src\texevents.rs
+  3109 lines  crates\larp-shader\src\emit\sites.rs
+  2701 lines  apps\larp\src\mips.rs
+  2694 lines  crates\larp-gpu\src\mips.rs
+  2541 lines  crates\larp-gpu\src\descriptor\stage.rs
+  2296 lines  apps\larp\src\hooks.rs
+  2080 lines  crates\larp-gpu\src\passrec.rs
+  1849 lines  crates\larp-game\src\hooks.rs
+  1691 lines  crates\larp-gpu\src\dlssfg.rs
+  1645 lines  crates\larp-gpu\src\heapfeed.rs
+  1610 lines  crates\larp-shader\src\emit\sites\table.rs
+  1606 lines  crates\larp-gpu\src\barriers.rs
+  1565 lines  crates\larp-gpu\src\wcheap.rs
+  1517 lines  crates\larp-gpu\src\pieces.rs
+  1406 lines  apps\larp\src\heap_events.rs
+  1303 lines  crates\larp-gpu\src\regions.rs
+  1090 lines  crates\larp-gpu\src\bufobj.rs
+  1044 lines  crates\larp-gpu\src\pager.rs
+   993 lines  crates\larp-gpu\src\askwhy.rs
+   978 lines  crates\larp-gpu\src\cardzones.rs
+   833 lines  crates\larp-gpu\src\shader_replace.rs
+   829 lines  crates\larp-shader\src\emit\bitcode\pairs.rs
+   822 lines  crates\larp-hle\src\settings.rs
+   821 lines  crates\larp-gpu\src\copyback\readbacks.rs
+   797 lines  apps\larp\src\subrender.rs
+   789 lines  crates\larp-gpu\src\finals.rs
+   770 lines  crates\larp-gpu\src\copyback\buffers.rs
+   754 lines  crates\larp-shader\src\emit\by_hash\code.rs
+   742 lines  crates\larp-gpu\src\pipeline\blobs.rs
+   700 lines  crates\larp-gpu\src\passes.rs
+   693 lines  crates\larp-hle\src\modules\gameinput\mouse.rs
+   646 lines  crates\larp-hle\src\modules\dstorage\store.rs
+   609 lines  crates\larp-shader\src\emit\made.rs
+   590 lines  apps\larp\src\copyback.rs
+   585 lines  crates\larp-gpu\src\sparse.rs
+   579 lines  crates\larp-hle\src\modules\gameinput\sdl.rs
+   574 lines  crates\larp-shader\src\emit\by_hash.rs
+   567 lines  crates\larp-hle\src\modules\placement.rs
+   554 lines  crates\larp-gpu\src\pipeline\created.rs
+   545 lines  crates\larp-game\src\settings.rs
+   534 lines  apps\larp\src\pieces.rs
+   516 lines  crates\larp-tracy\src\lib.rs
+   490 lines  crates\larp-gpu\src\poolheap.rs
+   488 lines  crates\larp-gpu\src\tablefill.rs
+   482 lines  crates\larp-hle\src\modules\gameinput\stats.rs
+   470 lines  crates\larp-gpu\src\hostmem.rs
+   469 lines  crates\larp-gpu\src\writers.rs
+   461 lines  crates\larp-gpu\src\heaps.rs
+   460 lines  crates\larp-gpu\src\vmcalls.rs
+   454 lines  crates\larp-game\src\mips.rs
+   452 lines  crates\larp-gpu\src\queues.rs
+   452 lines  crates\larp-gpu\src\fsr.rs
+   450 lines  crates\larp-hle\src\settings\menu.rs
+   444 lines  crates\larp-gpu\src\reflex.rs
+   441 lines  crates\larp-gpu\src\nullviews.rs
+   427 lines  crates\larp-loader\src\relocate.rs
+   426 lines  crates\larp-gpu\src\overlay\font.rs
+   423 lines  crates\larp-shader\src\emit\alike.rs
+   421 lines  crates\larp-gpu\src\planes.rs
+   414 lines  crates\larp-loader\src\replay.rs
+   408 lines  crates\larp-gpu\src\aftermath.rs
+   401 lines  crates\larp-gpu\src\overlay\perf.rs
+   385 lines  crates\larp-gpu\src\copyback.rs
+   381 lines  crates\larp-loader\src\tls_watch.rs
+   375 lines  crates\larp-gpu\src\bufobj\seen.rs
+   368 lines  crates\larp-loader\src\detour.rs
+   367 lines  crates\larp-gpu\src\ffx.rs
+   367 lines  crates\larp-gpu\src\framewaits.rs
+   354 lines  crates\larp-gpu\src\cardmem.rs
+   347 lines  crates\larp-gpu\src\fsrfg.rs
+   341 lines  crates\larp-hle\src\modules\gameinput\script.rs
+   339 lines  crates\larp-gpu\src\constcheck.rs
+   332 lines  crates\larp-gpu\src\texlevels.rs
+   331 lines  crates\larp-game\src\subrender.rs
+   324 lines  crates\larp-gpu\src\rootsize.rs
+   318 lines  crates\larp-gpu\src\bvh.rs
+   312 lines  crates\larp-hle\src\modules\dstorage\stats.rs
+   312 lines  crates\larp-gpu\src\shows.rs
+   301 lines  crates\larp-gpu\src\slotfree.rs
+   301 lines  crates\larp-gpu\src\allocators.rs
+   300 lines  crates\larp-gpu\src\bufobj\rings.rs
+   295 lines  crates\larp-gpu\src\streamed.rs
+   246 lines  crates\larp-shader\src\emit\by_hash\rules.rs
+   234 lines  crates\larp-shader\src\emit\counted.rs
+   230 lines  crates\larp-gpu\src\tableslots.rs
+   226 lines  crates\larp-shader\src\emit\by_hash\whole.rs
+   214 lines  crates\larp-gpu\src\fillclose.rs
+   207 lines  crates\larp-gpu\src\staging.rs
+   206 lines  crates\larp-gpu\src\wcdemand.rs
+   199 lines  crates\larp-hle\src\settings\file.rs
+   195 lines  crates\larp-gpu\src\submitzones.rs
+   194 lines  crates\larp-gpu\src\formatviews.rs
+   191 lines  crates\larp-gpu\src\texheap.rs
+   184 lines  crates\larp-gpu\src\halves.rs
+   182 lines  crates\larp-gpu\src\pickwatch.rs
+   182 lines  crates\larp-shader\src\emit\halves.rs
+   178 lines  apps\larp\src\ziplogs.rs
+   152 lines  crates\larp-gpu\src\byteviews.rs
+   151 lines  apps\larp\src\mods.rs
+   135 lines  crates\larp-loader\src\after.rs
+   131 lines  crates\larp-gpu\src\hdr.rs
+   126 lines  crates\larp-gpu\src\skinstat.rs
+   121 lines  crates\larp-gpu\src\titleviews.rs
+   113 lines  crates\larp-gpu\src\loopreport.rs
+   112 lines  crates\larp-hle\src\modules\dstorage\destinations.rs
+   106 lines  crates\larp-hle\src\rainrange.rs
+   102 lines  apps\larp\src\advisor.rs
+    98 lines  crates\larp-game\src\subrender_table.rs
+    97 lines  crates\larp-shader\src\emit\by_hash\defrag_scan.rs
+    94 lines  crates\larp-shader\src\emit\by_hash\own_barriers.rs
+    71 lines  crates\larp-shader\src\emit\by_hash\stripped_gone.rs
+    64 lines  crates\larp-gpu\src\pix.rs
+    61 lines  crates\larp-gpu\src\made.rs
+    56 lines  crates\larp-shader\src\emit\by_hash\chosen_samplers.rs
+    49 lines  crates\larp-shader\src\emit\by_hash\idle_lds_reads.rs
+    31 lines  crates\larp-hle\src\modules\waits.rs
+    31 lines  apps\larp\src\agility.rs
+    27 lines  crates\larp-shader\src\emit\by_hash\ordered_views.rs
+    24 lines  crates\larp-loader\src\hooks.rs
+    22 lines  crates\larp-shader\src\emit\by_hash\alike.rs
+    20 lines  crates\larp-shader\src\emit\by_hash\exchanged_adds.rs
+    17 lines  crates\larp-shader\src\emit\by_hash\half_wave_lds.rs
+    11 lines  crates\larp-shader\src\emit\by_hash\counted_views.rs
+     8 lines  crates\larp-shader\src\emit\by_hash\batched_lane_reads.rs
+
+## 3. Shared Modules: CNF vs ReVIctory-0.60 & Darner Line Deltas
+apps\{app}\build.rs                                      CNF=  156  RV060=  195  Darner=   88
+apps\{app}\src\census.rs                                 CNF=  124  RV060=  381  Darner=  376
+apps\{app}\src\inspect.rs                                CNF=  153  RV060=  154  Darner=  154
+apps\{app}\src\main.rs                                   CNF=  279  RV060=  532  Darner= 1301
+apps\{app}\src\nvprofile.rs                              CNF=  394  RV060=    -  Darner=  414
+apps\{app}\src\run.rs                                    CNF=  459  RV060= 1093  Darner= 2425
+apps\{app}\src\shader.rs                                 CNF=  236  RV060=  277  Darner=  307
+apps\{app}\src\translate.rs                              CNF=  822  RV060= 1120  Darner= 1420
+crates\{crate}-core\build.rs                             CNF=  279  RV060=    -  Darner=   56
+crates\{crate}-core\src\config.rs                        CNF=   58  RV060=  239  Darner=  665
+crates\{crate}-core\src\i18n.rs                          CNF=  318  RV060=    -  Darner=  299
+crates\{crate}-core\src\lib.rs                           CNF=   15  RV060=   18  Darner=   20
+crates\{crate}-core\src\logging.rs                       CNF=   78  RV060=  344  Darner=  378
+crates\{crate}-core\src\pad.rs                           CNF=  182  RV060=  182  Darner=  182
+crates\{crate}-core\src\policy.rs                        CNF=  117  RV060=  172  Darner=  179
+crates\{crate}-formats\src\bcpack.rs                     CNF= 1170  RV060= 2228  Darner= 3892
+crates\{crate}-formats\src\gfx.rs                        CNF= 1035  RV060= 1035  Darner= 1035
+crates\{crate}-formats\src\lib.rs                        CNF=   11  RV060=   12  Darner=   12
+crates\{crate}-formats\src\texture.rs                    CNF=  904  RV060= 1537  Darner= 2816
+crates\{crate}-formats\src\xma.rs                        CNF= 2238  RV060= 1792  Darner= 2340
+crates\{crate}-formats\src\xma\tables.rs                 CNF=  410  RV060=  410  Darner=  410
+crates\{crate}-game\src\lib.rs                           CNF=   38  RV060=   26  Darner=  382
+crates\{crate}-game\src\prompts.rs                       CNF= 1127  RV060=    -  Darner= 1127
+crates\{crate}-game\src\prompts\font.rs                  CNF=  350  RV060=    -  Darner=  374
+crates\{crate}-game\src\prompts\hook.rs                  CNF=  672  RV060=    -  Darner=  672
+crates\{crate}-game\src\prompts\playstation.rs           CNF= 1442  RV060=    -  Darner= 1442
+crates\{crate}-game\src\sgd5.rs                          CNF=  123  RV060=  218  Darner=  218
+crates\{crate}-gpu\build.rs                              CNF=   20  RV060=   52  Darner=  321
+crates\{crate}-gpu\src\capture.rs                        CNF= 1608  RV060=  910  Darner= 1103
+crates\{crate}-gpu\src\console.rs                        CNF=   50  RV060=   50  Darner=   59
+crates\{crate}-gpu\src\copystat.rs                       CNF= 1578  RV060= 1820  Darner= 2491
+crates\{crate}-gpu\src\descriptor.rs                     CNF= 1715  RV060= 3262  Darner= 4437
+crates\{crate}-gpu\src\descriptor\host.rs                CNF= 3636  RV060= 9517  Darner=13883
+crates\{crate}-gpu\src\device.rs                         CNF=  420  RV060=  605  Darner= 1361
+crates\{crate}-gpu\src\dlss.rs                           CNF= 1482  RV060= 2321  Darner=    -
+crates\{crate}-gpu\src\draw.rs                           CNF= 7109  RV060= 8760  Darner=10720
+crates\{crate}-gpu\src\dxgi.rs                           CNF=  281  RV060=  363  Darner=  398
+crates\{crate}-gpu\src\fence.rs                          CNF=  159  RV060=  246  Darner=  498
+crates\{crate}-gpu\src\frame.rs                          CNF=  211  RV060=  440  Darner=  878
+crates\{crate}-gpu\src\host.rs                           CNF=13377  RV060=10354  Darner=24497
+crates\{crate}-gpu\src\indirect.rs                       CNF=  722  RV060= 2516  Darner= 4714
+crates\{crate}-gpu\src\lib.rs                            CNF=  193  RV060=  200  Darner=  529
+crates\{crate}-gpu\src\list.rs                           CNF= 2712  RV060= 3184  Darner= 5724
+crates\{crate}-gpu\src\memory.rs                         CNF=  691  RV060= 2291  Darner= 1797
+crates\{crate}-gpu\src\object.rs                         CNF=  393  RV060=  519  Darner=  698
+crates\{crate}-gpu\src\overlay.rs                        CNF=  690  RV060=  307  Darner=    -
+crates\{crate}-gpu\src\pipeline.rs                       CNF= 1038  RV060= 1089  Darner= 1861
+crates\{crate}-gpu\src\pipeline\host.rs                  CNF= 1295  RV060= 1824  Darner= 3525
+crates\{crate}-gpu\src\pipeline\make.rs                  CNF= 1375  RV060=  964  Darner= 3660
+crates\{crate}-gpu\src\primitive.rs                      CNF=  154  RV060=  366  Darner=  447
+crates\{crate}-gpu\src\query.rs                          CNF=  713  RV060=  159  Darner=  422
+crates\{crate}-gpu\src\queue.rs                          CNF= 1112  RV060= 1535  Darner= 2416
+crates\{crate}-gpu\src\resource.rs                       CNF= 3390  RV060= 5257  Darner=11909
+crates\{crate}-gpu\src\root.rs                           CNF=  208  RV060=  660  Darner=  664
+crates\{crate}-gpu\src\safecopy.rs                       CNF=  368  RV060=  851  Darner=  883
+crates\{crate}-gpu\src\sampler.rs                        CNF=   94  RV060=  259  Darner=  366
+crates\{crate}-gpu\src\shader_cache.rs                   CNF=  419  RV060= 1307  Darner= 1337
+crates\{crate}-gpu\src\shadow.rs                         CNF= 4674  RV060= 9229  Darner=15269
+crates\{crate}-gpu\src\sharpen.rs                        CNF=  504  RV060=    -  Darner= 1274
+crates\{crate}-gpu\src\signature.rs                      CNF=   94  RV060=  296  Darner=  297
+crates\{crate}-gpu\src\stall.rs                          CNF=  397  RV060=    -  Darner=  181
+crates\{crate}-gpu\src\texture.rs                        CNF=  549  RV060= 3569  Darner= 4946
+crates\{crate}-gpu\src\watch.rs                          CNF= 1696  RV060= 6829  Darner=10060
+crates\{crate}-hle\src\host.rs                           CNF=  140  RV060=  256  Darner=  268
+crates\{crate}-hle\src\lib.rs                            CNF=  110  RV060=  235  Darner=  236
+crates\{crate}-hle\src\modules\apu.rs                    CNF= 1127  RV060=  964  Darner= 1127
+crates\{crate}-hle\src\modules\audio.rs                  CNF= 1826  RV060= 1443  Darner= 1826
+crates\{crate}-hle\src\modules\d3d12x.rs                 CNF=   88  RV060=  166  Darner=  375
+crates\{crate}-hle\src\modules\display.rs                CNF=  169  RV060=  197  Darner=  368
+crates\{crate}-hle\src\modules\dsp.rs                    CNF=  624  RV060=  990  Darner=  735
+crates\{crate}-hle\src\modules\dstorage.rs               CNF= 1280  RV060= 2298  Darner= 4695
+crates\{crate}-hle\src\modules\files.rs                  CNF=  797  RV060= 1272  Darner= 2050
+crates\{crate}-hle\src\modules\gameinput.rs              CNF= 1662  RV060= 2536  Darner= 6205
+crates\{crate}-hle\src\modules\gameinput\playstation.rs  CNF= 1913  RV060=    -  Darner= 1869
+crates\{crate}-hle\src\modules\kernel.rs                 CNF=  631  RV060=  853  Darner= 2244
+crates\{crate}-hle\src\modules\lifecycle.rs              CNF=  324  RV060=  989  Darner= 1954
+crates\{crate}-hle\src\modules\media.rs                  CNF=  464  RV060=  641  Darner= 1076
+crates\{crate}-hle\src\modules\mod.rs                    CNF=   73  RV060=   82  Darner=  105
+crates\{crate}-hle\src\modules\net.rs                    CNF=  879  RV060= 1152  Darner= 1402
+crates\{crate}-hle\src\modules\speech.rs                 CNF=  121  RV060=  151  Darner=  156
+crates\{crate}-hle\src\modules\storage.rs                CNF=  166  RV060=  317  Darner=  327
+crates\{crate}-hle\src\modules\theme.rs                  CNF=  111  RV060=    -  Darner=  170
+crates\{crate}-hle\src\modules\xasync.rs                 CNF= 1033  RV060= 1664  Darner= 3570
+crates\{crate}-hle\src\modules\xg.rs                     CNF=  609  RV060=  836  Darner= 1957
+crates\{crate}-hle\src\modules\xgame.rs                  CNF=  189  RV060=  315  Darner=  432
+crates\{crate}-hle\src\modules\xgameruntime.rs           CNF=  280  RV060=  344  Darner=  619
+crates\{crate}-hle\src\modules\xgamesave.rs              CNF=  924  RV060= 1492  Darner= 1973
+crates\{crate}-hle\src\modules\xgameui.rs                CNF=  245  RV060=  393  Darner= 1042
+crates\{crate}-hle\src\modules\xmem.rs                   CNF= 1455  RV060= 3449  Darner= 7047
+crates\{crate}-hle\src\modules\xnetworking.rs            CNF=  160  RV060=  279  Darner=  365
+crates\{crate}-hle\src\modules\xpackage.rs               CNF=  312  RV060=  409  Darner=  698
+crates\{crate}-hle\src\modules\xstore.rs                 CNF=  412  RV060=  619  Darner=  939
+crates\{crate}-hle\src\modules\xsystem.rs                CNF=  283  RV060=  400  Darner=  450
+crates\{crate}-hle\src\modules\xuser.rs                  CNF=  324  RV060=  786  Darner=  652
+crates\{crate}-hle\src\registry.rs                       CNF=   63  RV060=   95  Darner=   98
+crates\{crate}-hle\src\runtime.rs                        CNF=  212  RV060=  398  Darner=  504
+crates\{crate}-loader\src\console_insn.rs                CNF=  821  RV060=  651  Darner= 1165
+crates\{crate}-loader\src\crash.rs                       CNF=  661  RV060= 1897  Darner= 1860
+crates\{crate}-loader\src\lib.rs                         CNF=   65  RV060=  108  Darner=  101
+crates\{crate}-loader\src\prepare.rs                     CNF=  174  RV060=  290  Darner=  463
+crates\{crate}-loader\src\resolve.rs                     CNF=   33  RV060=   33  Darner=   33
+crates\{crate}-loader\src\stacks.rs                      CNF=  189  RV060=  259  Darner=  291
+crates\{crate}-loader\src\threads.rs                     CNF=  373  RV060=  451  Darner=  469
+crates\{crate}-loader\src\thunks.rs                      CNF=  142  RV060=  187  Darner=  187
+crates\{crate}-loader\src\tls.rs                         CNF=  191  RV060=  275  Darner=  220
+crates\{crate}-loader\src\windows.rs                     CNF=  549  RV060=  538  Darner=  640
+crates\{crate}-pe\src\image.rs                           CNF=  402  RV060=  695  Darner=  751
+crates\{crate}-pe\src\implib.rs                          CNF=   66  RV060=  634  Darner=  683
+crates\{crate}-pe\src\layout.rs                          CNF=   98  RV060=  271  Darner=  271
+crates\{crate}-pe\src\lib.rs                             CNF=   35  RV060=   35  Darner=   35
+crates\{crate}-pipeline\src\cache.rs                     CNF=   86  RV060=  236  Darner=  715
+crates\{crate}-pipeline\src\lib.rs                       CNF=   23  RV060=   23  Darner=   23
+crates\{crate}-shader\src\bvh.rs                         CNF=   94  RV060=  710  Darner=  715
+crates\{crate}-shader\src\dxbc.rs                        CNF=  138  RV060=  183  Darner=  238
+crates\{crate}-shader\src\dxil.rs                        CNF=  132  RV060=  211  Darner=  211
+crates\{crate}-shader\src\emit\bitcode.rs                CNF= 1230  RV060=    -  Darner= 1707
+crates\{crate}-shader\src\emit\bitcode\opt.rs            CNF= 1195  RV060=    -  Darner= 8240
+crates\{crate}-shader\src\emit\container.rs              CNF=  397  RV060=  556  Darner=  674
+crates\{crate}-shader\src\emit\host.rs                   CNF=  594  RV060= 2148  Darner= 2094
+crates\{crate}-shader\src\emit\intersect.rs              CNF=  541  RV060=    -  Darner=  822
+crates\{crate}-shader\src\emit\lower.rs                  CNF=14417  RV060=    -  Darner=15425
+crates\{crate}-shader\src\emit\mod.rs                    CNF= 1150  RV060= 1428  Darner= 5820
+crates\{crate}-shader\src\emit\own_bits.rs               CNF=  774  RV060=  914  Darner=  914
+crates\{crate}-shader\src\emit\rayquery.rs               CNF=  531  RV060=    -  Darner= 7747
+crates\{crate}-shader\src\emit\rect.rs                   CNF=  280  RV060=  484  Darner=  485
+crates\{crate}-shader\src\emit\sampler.rs                CNF=   74  RV060=  219  Darner=  222
+crates\{crate}-shader\src\emit\shader.rs                 CNF= 1207  RV060= 1235  Darner= 1423
+crates\{crate}-shader\src\emit\threading.rs              CNF=  148  RV060=  218  Darner=  218
+crates\{crate}-shader\src\emit\validator.rs              CNF=  221  RV060=  221  Darner=  230
+crates\{crate}-shader\src\emit\wave.rs                   CNF=  825  RV060= 1292  Darner= 1554
+crates\{crate}-shader\src\gfx10\fields.rs                CNF=  815  RV060=  830  Darner=  879
+crates\{crate}-shader\src\gfx10\mod.rs                   CNF=  331  RV060=  545  Darner=  559
+crates\{crate}-shader\src\gfx10\opcodes.rs               CNF= 1315  RV060= 1333  Darner= 1333
+crates\{crate}-shader\src\gfx10\sp3.rs                   CNF=  659  RV060=  930  Darner=  930
+crates\{crate}-shader\src\io.rs                          CNF=  603  RV060= 1197  Darner=  919
+crates\{crate}-shader\src\ir.rs                          CNF= 2059  RV060= 2223  Darner= 2575
+crates\{crate}-shader\src\lib.rs                         CNF=   96  RV060=   49  Darner=   42
+crates\{crate}-shader\src\native.rs                      CNF=  722  RV060= 1742  Darner= 1937
+crates\{crate}-shader\src\resource.rs                    CNF= 2408  RV060= 2448  Darner= 5657
+crates\{crate}-shader\src\spill.rs                       CNF=  282  RV060=  380  Darner=  380
+crates\{crate}-shader\src\structure.rs                   CNF= 1754  RV060= 1970  Darner= 2109
+
+## 4. Modules Present in ReVIctory-0.60 or Darner but Removed/Replaced in CNF (top 60 by size)
+crates\{crate}-gpu\src\host\menu.rs                      RV060=    0  Darner= 6832
+crates\{crate}-gpu\src\hwrt.rs                           RV060=    0  Darner= 6680
+crates\{crate}-hle\src\title_cheats.rs                   RV060= 5617  Darner=    0
+crates\{crate}-gpu\src\overlay\ui.rs                     RV060= 5132  Darner=    0
+crates\{crate}-replay\src\play.rs                        RV060= 4757  Darner=    0
+crates\{crate}-gpu\src\streamline.rs                     RV060=    0  Darner= 4678
+crates\{crate}-gpu\src\pool.rs                           RV060= 1753  Darner= 4444
+apps\{app}\src\play.rs                                   RV060=    0  Darner= 4432
+crates\{crate}-formats\src\bcpack_goldens\bc6.rs         RV060=    0  Darner= 4360
+crates\{crate}-shader\src\emit\wave64_tests.rs           RV060= 1442  Darner= 4268
+apps\{app}\src\launcher\window.rs                        RV060= 4267  Darner=    0
+crates\{crate}-shader\src\emit\valu_tests.rs             RV060= 2327  Darner= 4261
+crates\{crate}-gpu\src\alias_rt.rs                       RV060=    0  Darner= 4165
+crates\{crate}-shader\src\emit\lds.rs                    RV060=    0  Darner= 4124
+crates\{crate}-gpu\src\host\card_steps.rs                RV060= 1510  Darner= 3870
+crates\{crate}-gpu\src\replay\play.rs                    RV060=    0  Darner= 3810
+crates\{crate}-shader\src\emit\isa_tests.rs              RV060= 3660  Darner=    0
+crates\{crate}-formats\src\bcpack_goldens\bc7.rs         RV060=    0  Darner= 3295
+crates\{crate}-gpu\src\pagebuf.rs                        RV060=    0  Darner= 3250
+crates\{crate}-loader\src\graphics_menu.rs               RV060= 3103  Darner=    0
+crates\{crate}-gpu\src\watch_tests.rs                    RV060= 3018  Darner=    0
+crates\{crate}-shader\src\emit\lower\valu.rs             RV060= 2970  Darner=    0
+crates\{crate}-gpu\src\replay\record.rs                  RV060= 2962  Darner= 2852
+crates\{crate}-loader\src\heap_sites.rs                  RV060=    0  Darner= 2882
+crates\{crate}-gpu\src\pipeline\library.rs               RV060= 1408  Darner= 2782
+crates\{crate}-shader\src\emit\lower\mod.rs              RV060= 2742  Darner=    0
+crates\{crate}-shader\src\emit\tests.rs                  RV060= 2723  Darner=    0
+crates\{crate}-shader\src\emit\lower\memory.rs           RV060= 2714  Darner=   28
+crates\{crate}-dxil\src\bitcode\opt.rs                   RV060= 2660  Darner=    0
+crates\{crate}-gpu\src\inplace.rs                        RV060= 1799  Darner= 2621
+crates\{crate}-gpu\src\host\send.rs                      RV060=  361  Darner= 2620
+crates\{crate}-gpu\src\host\panel.rs                     RV060=  894  Darner= 2595
+crates\{crate}-hle\src\mousehook.rs                      RV060=    0  Darner= 2562
+crates\{crate}-hle\src\modules\xmem\soft.rs              RV060= 2155  Darner=    0
+crates\{crate}-gpu\src\remote.rs                         RV060=    0  Darner= 2085
+crates\{crate}-gpu\src\resource\texres.rs                RV060=    0  Darner= 2074
+crates\{crate}-gpu\src\ambient.rs                        RV060=    0  Darner= 2070
+crates\{crate}-hle\src\bench.rs                          RV060= 2053  Darner=    0
+crates\{crate}-gpu\src\list\thin.rs                      RV060= 2051  Darner= 1695
+crates\{crate}-gpu\src\framegen.rs                       RV060= 2034  Darner=    0
+crates\{crate}-shader\src\oracle64.rs                    RV060=    0  Darner= 2027
+crates\{crate}-gpu\src\cardledger.rs                     RV060=    0  Darner= 2014
+crates\{crate}-gpu\src\descriptor\host\tests.rs          RV060= 1982  Darner=    0
+crates\{crate}-gpu\src\queue\behind.rs                   RV060= 1972  Darner= 1624
+crates\{crate}-gpu\tests\replay.rs                       RV060=    0  Darner= 1968
+crates\{crate}-replay\tests\replay.rs                    RV060= 1921  Darner=    0
+crates\{crate}-replay\src\edit.rs                        RV060= 1896  Darner=    0
+crates\{crate}-gpu\src\resource_tests.rs                 RV060= 1892  Darner=    0
+crates\{crate}-shader\src\emit\lower\analysis.rs         RV060=    0  Darner= 1886
+crates\{crate}-gpu\src\ambient\hlsl_ext.rs               RV060= 1882  Darner=    0
+crates\{crate}-gpu\src\descriptor\noneutral.rs           RV060=    0  Darner= 1879
+apps\{app}\src\phone_yt\hooks.rs                         RV060= 1873  Darner=    0
+crates\{crate}-shader\src\emit\lower\operands.rs         RV060= 1840  Darner=    0
+crates\{crate}-gpu\src\ambient\mod.rs                    RV060= 1823  Darner=    0
+crates\{crate}-gpu\src\rig.rs                            RV060=    0  Darner= 1811
+crates\{crate}-gpu\src\host\upcheck.rs                   RV060= 1783  Darner= 1345
+crates\{crate}-loader\src\resolution.rs                  RV060= 1782  Darner=    0
+crates\{crate}-shader\src\emit\lower\image_buf.rs        RV060= 1775  Darner=    0
+crates\{crate}-gpu\src\flashrec.rs                       RV060= 1760  Darner=    0
+crates\{crate}-gpu\src\list\groups.rs                    RV060= 1753  Darner=    0

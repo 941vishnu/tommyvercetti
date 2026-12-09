@@ -1,0 +1,451 @@
+diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
+index 53ba4e4..dd815e9 100644
+--- a/crates/victory-gpu/src/descriptor/host.rs
++++ b/crates/victory-gpu/src/descriptor/host.rs
+@@ -2355,6 +2355,12 @@ impl TextureQueue {
+         }
+         let write = self.next_write();
+         let (since, waited, away) = self.kept(index);
++        // Keep the first table grace deadline across repeated table writes.
++        // A previously immediate upload still gets a grace period on its first table write.
++        // Adapted from VIda 471c423.
++        let due = self.slots.get(&index)
++            .filter(|entry| entry.looks == 0 && entry.due != 0)
++            .map_or(due, |entry| entry.due.min(due));
+         self.insert(index, Waiting { due, written: frame, write, looks: 0, mapped: 0, checked: (0, 0, 0, 0, 0), since, waited, away });
+     }
+ 
+diff --git a/crates/victory-gpu/src/descriptor/host/tests.rs b/crates/victory-gpu/src/descriptor/host/tests.rs
+index 13061ce..6c887d6 100644
+--- a/crates/victory-gpu/src/descriptor/host/tests.rs
++++ b/crates/victory-gpu/src/descriptor/host/tests.rs
+@@ -1237,6 +1237,16 @@ fn the_texture_queue_serves_the_newest_writes_first() {
+     assert!(q.due(16, 100).iter().any(|d| d.0 == 98));
+ }
+ 
++#[test]
++fn repeated_writes_do_not_push_back_the_first_upload() {
++    let mut queue = TextureQueue::default();
++    queue.written(5, 10, 13, false);
++    queue.written(5, 11, 14, false);
++    queue.written(5, 12, 15, false);
++    assert!(queue.due(12, 1).is_empty());
++    assert_eq!(queue.due(13, 1), [(5, queue.slots[&5].write)]);
++}
++
+ /// The queue in shards serves what one queue would, in the same order,
+ /// with the same census, through writes, looks that found nothing,
+ /// uploads and slots held for lack of room.
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+index 610cc0f..bd199a7 100644
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -793,10 +793,10 @@ pub(crate) fn dropped_now() -> u64 {
+     DROPPED.load(Ordering::Relaxed)
+ }
+ 
+-/// Draws, mesh dispatches and dispatches recorded but not run on the host
+-/// (no host pipeline) since the last call.
+-pub(crate) fn take_dropped() -> u64 {
+-    DROPPED.swap(0, Ordering::Relaxed)
++/// Failed submissions and dispatches skipped because the ray-tracing
++/// structure builder was disabled, respectively, since the last call.
++pub(crate) fn take_dropped() -> (u64, u64) {
++    (DROPPED.swap(0, Ordering::Relaxed), DISABLED_BUILDER.swap(0, Ordering::Relaxed))
+ }
+ /// A root SRV's dynamic slot in a list, and the host copy it shows.
+ type RootSlot = (u32, Option<std::sync::Arc<crate::shadow::Shadow>>);
+@@ -1513,6 +1513,7 @@ fn handed_textures(list: &HostList, heap: &crate::descriptor::Heap, host: &crate
+ }
+ 
+ static DROPPED: AtomicU64 = AtomicU64::new(0);
++static DISABLED_BUILDER: AtomicU64 = AtomicU64::new(0);
+ 
+ /// The depth pyramid's texture, as the frame recording found it last.
+ #[cfg(feature = "diagnostics")]
+@@ -1557,7 +1558,7 @@ fn root_view(list: &HostList, address: u64, srv: bool) -> Option<(u64, u64)> {
+             .and_then(|v| v.parse::<u64>().ok())
+             .map_or(u64::MAX, |mb| mb << 20)
+     });
+-    let found = crate::shadow::find_with(address, 1, |shadow| {
++    let found = crate::shadow::find_root_with(address, |shadow| {
+         let len = shadow
+             .left(address)
+             .min(if srv { limit } else { 1 << 16 });
+@@ -3019,7 +3020,7 @@ impl State {
+         let (index, shadow) = match self.root_srv_slots.get(&key) {
+             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
+             None => {
+-                let shadow = address.and_then(|a| crate::shadow::find(a, 1).map(|s| (a, s)));
++                let shadow = address.and_then(|a| crate::shadow::find_root_with(a, |s| (a, s.clone())));
+                 let Some(index) = Self::take_dynamic(host, 1) else {
+                     return false;
+                 };
+@@ -4244,7 +4245,11 @@ impl State {
+         }
+         // The ray-tracing structure builder's stages run all or none.
+         if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
+-            DROPPED.fetch_add(1, Ordering::Relaxed);
++            if crate::pipeline::builder_enabled() {
++                DROPPED.fetch_add(1, Ordering::Relaxed);
++            } else {
++                DISABLED_BUILDER.fetch_add(1, Ordering::Relaxed);
++            }
+             #[cfg(feature = "diagnostics")]
+             {
+                 crate::pipeline::note_why("a stage of the ray-tracing structure builder, which is off".to_owned());
+diff --git a/crates/victory-gpu/src/host/panel.rs b/crates/victory-gpu/src/host/panel.rs
+index 1cc694f..cb4779b 100644
+--- a/crates/victory-gpu/src/host/panel.rs
++++ b/crates/victory-gpu/src/host/panel.rs
+@@ -13,8 +13,10 @@ use std::sync::atomic::Ordering;
+ use std::time::{Duration, Instant};
+ 
+ use egui::epaint::ClippedPrimitive;
++use windows::Win32::Foundation::HWND;
+ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::*;
++use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+ 
+ use super::{Host, HostList, transition};
+ use crate::overlay::paint::Painter;
+@@ -366,10 +368,66 @@ impl StartupState {
+     }
+ }
+ 
++const DEFAULT_HITCH_THRESHOLD: Duration = Duration::from_millis(150);
++const SHORT_HITCH_LOG_INTERVAL: Duration = Duration::from_secs(1);
++
++/// Logs slow presents and manual marks when `VICTORY_PANEL_LOG` is enabled.
++struct HitchLog {
++    threshold: Duration,
++    previous_present: Option<(Instant, Counters)>,
++    last_hitch_log: Option<Instant>,
++}
++
++impl HitchLog {
++    /// `VICTORY_PANEL_HITCH_MS` lowers or raises the 150 ms threshold.
++    /// Invalid and zero values use the default.
++    fn from_env() -> Self {
++        let threshold = std::env::var("VICTORY_PANEL_HITCH_MS")
++            .ok()
++            .and_then(|value| value.trim().parse::<u64>().ok())
++            .filter(|&ms| ms > 0)
++            .map_or(DEFAULT_HITCH_THRESHOLD, Duration::from_millis);
++        Self { threshold, previous_present: None, last_hitch_log: None }
++    }
++
++    fn should_log(&self, now: Instant, interval: Duration) -> bool {
++        interval >= self.threshold
++            && (interval >= DEFAULT_HITCH_THRESHOLD
++                || self.last_hitch_log.is_none_or(|last| now.duration_since(last) >= SHORT_HITCH_LOG_INTERVAL))
++    }
++
++    fn present(&mut self, hwnd: HWND) {
++        let now = Instant::now();
++        // SAFETY: plain foreground window query. Only needed when logging.
++        let focused = || unsafe { GetForegroundWindow() } == hwnd;
++        if input::performance_mark() {
++            tracing::info!(target: "victory_gpu::perf", frame = crate::frame::current(), focused = focused(), "PLAYER_MARK");
++        }
++        let counters = Counters::now();
++        // Replace the snapshot even if this interval will be skipped.
++        let Some((before, previous)) = self.previous_present.replace((now, counters)) else { return };
++        let interval = now.duration_since(before);
++        if !self.should_log(now, interval) {
++            return;
++        }
++        self.last_hitch_log = Some(now);
++        let delta = counters.since(previous, 1.0);
++        tracing::info!(
++            target: "victory_gpu::perf",
++            frame = crate::frame::current(),
++            interval_ms = interval.as_secs_f64() * 1e3,
++            submit_work_ms = delta[0] / 1e3,
++            gpu_idle_ms = delta[1] / 1e3,
++            dropped_draws = delta[4] as u64,
++            focused = focused(),
++            "SLOW_PRESENT"
++        );
++    }
++}
++
+ /// The panel of a presenter.
+ pub(super) struct Panel {
+-    log_hitches: bool,
+-    previous_present: Option<(Instant, Counters)>,
++    hitch_log: Option<HitchLog>,
+     began: Instant,
+     since: Instant,
+     frames: u32,
+@@ -442,8 +500,7 @@ impl Panel {
+             since: now,
+             frames: 0,
+             last: now,
+-            log_hitches: crate::switch::on("VICTORY_PANEL_LOG"),
+-            previous_present: None,
++            hitch_log: crate::switch::on("VICTORY_PANEL_LOG").then(HitchLog::from_env),
+             worst: 0.0,
+             before: Counters::default(),
+             history: VecDeque::new(),
+@@ -471,10 +528,10 @@ impl Panel {
+ 
+     /// A frame was presented; `line`: the counters go back to 0 right behind
+     /// this call.
+-    pub(super) fn frame(&mut self, line: bool) {
++    pub(super) fn frame(&mut self, line: bool, hwnd: HWND) {
+         input::poll();
+-        if self.log_hitches {
+-            self.log_present();
++        if let Some(log) = &mut self.hitch_log {
++            log.present(hwnd);
+         }
+         self.line_frames += 1;
+         let line_frames = self.line_frames;
+@@ -521,29 +578,6 @@ impl Panel {
+         self.sample(host, now, elapsed);
+     }
+ 
+-    fn log_present(&mut self) {
+-        let now = Instant::now();
+-        let frame = crate::frame::current();
+-        if input::performance_mark() {
+-            tracing::info!(target: "victory_gpu::perf", frame, "PLAYER_MARK");
+-        }
+-        let counters = Counters::now();
+-        if let Some((before, previous)) = self.previous_present.replace((now, counters))
+-            && now.duration_since(before) >= Duration::from_millis(150)
+-        {
+-            let delta = counters.since(previous, 1.0);
+-            tracing::info!(
+-                target: "victory_gpu::perf",
+-                frame,
+-                interval_ms = now.duration_since(before).as_secs_f64() * 1e3,
+-                submit_work_ms = delta[0] / 1e3,
+-                gpu_idle_ms = delta[1] / 1e3,
+-                dropped_draws = delta[4] as u64,
+-                "SLOW_PRESENT"
+-            );
+-        }
+-    }
+-
+     /// Takes the numbers: `elapsed` since the last time, over `self.frames`.
+     fn sample(&mut self, host: &Host, now: Instant, elapsed: Duration) {
+         self.cpu.sample();
+@@ -915,6 +949,27 @@ fn busy_pct((pi, pt): (i64, i64), (ni, nt): (i64, i64)) -> f32 {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn short_hitches_are_throttled_without_hiding_long_hitches() {
++        let start = Instant::now();
++        let mut log = HitchLog {
++            threshold: DEFAULT_HITCH_THRESHOLD,
++            previous_present: None,
++            last_hitch_log: None,
++        };
++        assert!(!log.should_log(start, Duration::from_millis(149)));
++        assert!(log.should_log(start, DEFAULT_HITCH_THRESHOLD));
++
++        log.threshold = Duration::from_millis(25);
++        assert!(!log.should_log(start, Duration::from_millis(24)));
++        assert!(log.should_log(start, Duration::from_millis(25)));
++        log.last_hitch_log = Some(start);
++        let soon = start + Duration::from_millis(999);
++        assert!(!log.should_log(soon, Duration::from_millis(25)));
++        assert!(log.should_log(soon, DEFAULT_HITCH_THRESHOLD));
++        assert!(log.should_log(start + SHORT_HITCH_LOG_INTERVAL, Duration::from_millis(25)));
++    }
++
+     #[test]
+     fn counters_that_went_back_to_nothing_count_from_there() {
+         let (mut a, mut b) = (Counters::default(), Counters::default());
+diff --git a/crates/victory-gpu/src/host/present.rs b/crates/victory-gpu/src/host/present.rs
+index d292ba9..65e3838 100644
+--- a/crates/victory-gpu/src/host/present.rs
++++ b/crates/victory-gpu/src/host/present.rs
+@@ -222,12 +222,14 @@ impl Meter {
+             let [back_ms, back_mb] = [0, 1].map(|i| {
+                 COPY_BACK[i].swap(0, Ordering::Relaxed) as f64 / [1e3, 1e6][i] / frames
+             });
+-            let dropped = crate::draw::take_dropped() as f64 / frames;
++            let (dropped, disabled_builder) = crate::draw::take_dropped();
++            let dropped = dropped as f64 / frames;
++            let disabled_builder = disabled_builder as f64 / frames;
+             let indirect = crate::list::take_indirect() as f64 / frames;
+             if five {
+                 let making = crate::pipeline::making();
+                 let mut pipe_note = String::new();
+-                if making > 0 || dropped >= 0.5 || indirect >= 0.5 {
++                if making > 0 || dropped >= 0.5 || indirect >= 0.5 || disabled_builder >= 0.5 {
+                     use std::fmt::Write;
+                     let _ = write!(pipe_note, " | pipe={making} making");
+                     if dropped >= 0.5 {
+@@ -236,6 +238,9 @@ impl Meter {
+                     if indirect >= 0.5 {
+                         let _ = write!(pipe_note, ", {indirect:.0} indirect_dropped");
+                     }
++                    if disabled_builder >= 0.5 {
++                        let _ = write!(pipe_note, ", {disabled_builder:.0} rt_builder_disabled");
++                    }
+                 }
+                 tracing::info!(
+                     "{fps:.1} fps | {ms:.1}ms (prep {cpu:.1}ms, gpu {gpu:.1}ms, present {present_ms:.1}ms, idle {idle_ms:.1}ms, thin {thin_ms:.1}ms, readback {back_ms:.1}ms) | focused={focused} | draws={draws:.0}{pipe_note}"
+@@ -256,12 +261,12 @@ impl Meter {
+                 let p95 = pct(0.95);
+                 let p99 = pct(0.99);
+                 let max_ms = samples[n - 1];
+-                let over_25 = samples.iter().filter(|&&v| v > 25.0).count();
+-                let over_50 = samples.iter().filter(|&&v| v > 50.0).count();
++                let over = |ms| n - samples.partition_point(|&sample| sample <= ms);
++                let [over_18, over_25, over_33, over_50] = [18.0, 25.0, 33.0, 50.0].map(over);
+                 let low1_fps = if p99 > 0.001 { 1000.0 / p99 } else { 0.0 };
+                 tracing::info!(
+                     target: victory_core::logging::STATS_TARGET,
+-                    "frame pacing: n={n} p50={p50:.1}ms p95={p95:.1}ms p99={p99:.1}ms max={max_ms:.1}ms 1%low={low1_fps:.1}fps >25ms={over_25} >50ms={over_50}"
++                    "frame pacing: n={n} p50={p50:.1}ms p95={p95:.1}ms p99={p99:.1}ms max={max_ms:.1}ms 1%low={low1_fps:.1}fps >25ms={over_25} >50ms={over_50} >18ms={over_18} >33ms={over_33} focused={focused}"
+                 );
+             }
+             let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
+@@ -1057,7 +1062,7 @@ impl Host {
+                     fg.after_present(dlss_generated);
+                     p.panel.set_generation(fg.rate());
+                 }
+-                p.panel.frame(p.meter.line_due());
++                p.panel.frame(p.meter.line_due(), p.hwnd);
+             }
+             let presented = p.meter.record_present(p.hwnd, status);
+             showing.end();
+diff --git a/crates/victory-gpu/src/pipeline.rs b/crates/victory-gpu/src/pipeline.rs
+index f489432..3eefeff 100644
+--- a/crates/victory-gpu/src/pipeline.rs
++++ b/crates/victory-gpu/src/pipeline.rs
+@@ -422,12 +422,17 @@ pub(crate) fn builder_rests(why: &'static str) {
+     }
+ }
+ 
++#[cfg(windows)]
++pub(crate) fn builder_enabled() -> bool {
++    static ALLOWED: OnceLock<bool> = OnceLock::new();
++    *ALLOWED.get_or_init(|| std::env::var_os("VICTORY_BVH_BUILDER").is_some_and(|v| v == "1"))
++}
++
+ /// At a dispatch of a builder pipeline: whether the builder runs (see
+ /// [`Builder`]).
+ #[cfg(windows)]
+ pub(crate) fn builder_runs() -> bool {
+-    static ALLOWED: OnceLock<bool> = OnceLock::new();
+-    if !*ALLOWED.get_or_init(|| std::env::var_os("VICTORY_BVH_BUILDER").is_some_and(|v| v == "1")) {
++    if !builder_enabled() {
+         return false;
+     }
+     let mut b = BUILDER.lock().unwrap_or_else(|e| e.into_inner());
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index b66aeb8..6dee491 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -7509,6 +7509,42 @@ pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
+     lookup(address, len, false)
+ }
+ 
++/// Resolve a read-only root view without truncating reads at a shadow window boundary.
++/// Based on MTrv0/VIctory-AMD-UM e923457 and the VIda backport in 471c423.
++pub(crate) fn find_root_with<T>(address: u64, f: impl FnOnce(&Arc<Shadow>) -> T) -> Option<T> {
++    static REACH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    let reach = *REACH.get_or_init(|| {
++        let kb = std::env::var("VICTORY_ROOT_REACH_KB")
++            .ok()
++            .and_then(|value| value.trim().parse::<u64>().ok())
++            .unwrap_or(256);
++        (kb.min(4096) << 10).next_multiple_of(64 << 10)
++    });
++    let end = address.checked_add(1)?;
++    if let Some(bridge) = root_bridge_window(address, reach) {
++        let in_buffer = buffers_read()
++            .range(..=(address, usize::MAX))
++            .rev()
++            .take(64)
++            .any(|(_, entry)| entry.end >= end);
++        if !in_buffer && let Some(shadow) = loose_window(address, end, true, false, Some(bridge)) {
++            return Some(f(&shadow));
++        }
++    }
++    find_with(address, 1, f)
++}
++
++/// Join the end of one cell and the beginning of the next when a root view
++/// could read beyond its cell.
++fn root_bridge_window(address: u64, reach: u64) -> Option<(u64, u64)> {
++    let boundary = (address & !(WINDOW - 1)).checked_add(WINDOW)?;
++    if boundary - address >= reach {
++        return None;
++    }
++    boundary.checked_add(reach)?;
++    Some((boundary - reach, 2 * reach))
++}
++
+ /// As [`find`], for an ask that is done with the copy when its list has
+ /// run (a draw's vertex and index buffers, indirect arguments): outside
+ /// buffer objects it takes a window that is there already and holds the
+@@ -8228,12 +8264,24 @@ fn loose_held(
+ }
+ 
+ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Shadow>> {
++    loose_window(address, end, unsized_ask, any, None)
++}
++
++fn loose_window(
++    address: u64,
++    end: u64,
++    unsized_ask: bool,
++    any: bool,
++    bridge: Option<(u64, u64)>,
++) -> Option<Arc<Shadow>> {
+     let (cell, _) = window_of(address, end, WINDOW);
+-    let named = window_of(address, end, if unsized_ask { WINDOW } else { window() });
++    let named = bridge.unwrap_or_else(|| window_of(address, end, if unsized_ask { WINDOW } else { window() }));
+     // Under the lock, with the handing out: see `let_go_idle`.
+     let note = |shadow: &Shadow| noted(shadow, address, end, unsized_ask);
+     let choose = |map: &BTreeMap<(u64, u64), Arc<Shadow>>| {
+-        if unsized_ask && tails() {
++        if bridge.is_some() {
++            named
++        } else if unsized_ask && tails() {
+             let there = map.range((cell, 0)..=(address, u64::MAX)).map(|(key, _)| *key);
+             longest_tail(there, address, end).unwrap_or_else(|| tail_of(address, end))
+         } else if any && fine() && !unsized_ask {
+@@ -8629,7 +8677,7 @@ pub(crate) fn exact_line(frames: f64) {
+ #[cfg(test)]
+ mod window_tests {
+     use super::{
+-        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
++        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits, root_bridge_window,
+         tail_of, trimmed, window_of, window_victims,
+     };
+ 
+@@ -8823,6 +8871,18 @@ mod window_tests {
+             assert!(start % g == 0 && len % g == 0);
+         }
+     }
++
++    #[test]
++    fn root_views_bridge_only_near_a_cell_boundary() {
++        let boundary = 2 * WINDOW;
++        let reach = 256 << 10;
++        assert_eq!(root_bridge_window(boundary - reach - 1, reach), None);
++        assert_eq!(root_bridge_window(boundary - reach, reach), None);
++        assert_eq!(root_bridge_window(boundary - 1, reach), Some((boundary - reach, 2 * reach)));
++        assert_eq!(root_bridge_window(boundary, reach), None);
++        assert_eq!(root_bridge_window(boundary - 1, 0), None);
++        assert_eq!(root_bridge_window(u64::MAX - 1, reach), None);
++    }
+ }
+ 
+ /// For device-removed reports: the copy of title memory whose host range
+@@ -9048,4 +9108,4 @@ mod held_tests {
+         assert!(super::exact_spare_most(true) > 0);
+         assert!(super::exact_spare_most(true) < super::exact_spare_most(false));
+     }
+-}
+\ No newline at end of file
++}

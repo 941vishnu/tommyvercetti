@@ -1,0 +1,14 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const out='outputs/75fps-build-gpt',backup=path.join(out,'save-backup-20261208'),home='work/CNF-Diagnostics-home-gpt',runtime='outputs/CNF-RX9070XT-diag-gpt';
+const roots={active:'work/CNF-Larp-home-gemini/data/7952987A',revictory:'C:/Users/user/AppData/Local/ReVIctory/data/7952987A',darner:'work/Darner-home/data/7952987A',cnf_gpt:'work/CNF-data-gpt/7952987A'};
+function files(d){if(!fs.existsSync(d))return[];return fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(d,e.name)):[path.join(d,e.name)]);}
+async function hash(p){const h=crypto.createHash('sha256');for await(const b of fs.createReadStream(p))h.update(b);return h.digest('hex');}
+(async()=>{if(fs.existsSync(backup))throw Error('Backup already exists; do not overwrite');fs.mkdirSync(backup,{recursive:true});const manifest=[];
+for(const [name,root]of Object.entries(roots)){for(const part of ['saves','storage'])for(const f of files(path.join(root,part))){const relative=path.relative(root,f),dest=path.join(backup,name,relative);fs.mkdirSync(path.dirname(dest),{recursive:true});const before=await hash(f);fs.copyFileSync(f,dest,fs.constants.COPYFILE_EXCL);const copied=await hash(dest);if(before!==copied)throw Error(`Backup hash mismatch ${f}`);manifest.push({source:path.resolve(f),copy:path.resolve(dest),bytes:fs.statSync(f).size,sha256:before});}}
+fs.writeFileSync(path.join(out,'save-backup-manifest-gpt.json'),JSON.stringify(manifest,null,2));
+const active=path.join(backup,'active'),data=path.join(home,'data/7952987A');fs.mkdirSync(data,{recursive:true});for(const part of ['saves','storage'])if(fs.existsSync(path.join(active,part)))fs.cpSync(path.join(active,part),path.join(data,part),{recursive:true,errorOnExist:true,force:false});
+const settings=path.join(roots.active,'settings.ini');if(fs.existsSync(settings))fs.copyFileSync(settings,path.join(data,'settings.ini'),fs.constants.COPYFILE_EXCL);
+fs.mkdirSync(path.join(runtime,'bin'),{recursive:true});const old='outputs/CNF-RX9070XT-gemini';for(const e of fs.readdirSync(path.join(old,'bin'),{withFileTypes:true})){if(e.name.endsWith('.exe')||e.name.endsWith('.pdb'))continue;fs.cpSync(path.join(old,'bin',e.name),path.join(runtime,'bin',e.name),{recursive:true,errorOnExist:true,force:false});}
+if(fs.existsSync(path.join(old,'locales')))fs.cpSync(path.join(old,'locales'),path.join(runtime,'locales'),{recursive:true,errorOnExist:true,force:false});
+const cache='D:/CNF-cache-gemini';const cacheFiles=files(cache);const cacheBytes=cacheFiles.reduce((n,f)=>n+fs.statSync(f).size,0);fs.writeFileSync(path.join(out,'cache-source-inventory-gpt.json'),JSON.stringify({path:cache,files:cacheFiles.length,bytes:cacheBytes},null,2));
+console.log(JSON.stringify({backedUpFiles:manifest.length,bytes:manifest.reduce((s,x)=>s+x.bytes,0),saveCopiesHashVerified:true,cacheFiles:cacheFiles.length,cacheBytes,runtime,home},null,2));})();

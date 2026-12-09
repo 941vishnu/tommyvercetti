@@ -1,0 +1,17 @@
+CNF-Larp compatibility review for the RX 9070 XT and 9950X3D2
+Compared the public recklessfish/CNF-Larp mirror at 78a390b against the local patched work/Darner. ReVIctory-0.60 was consulted separately for AddCash and startup graphics settings. This is a source review. A mirror commit does not identify the source of any separately distributed executable.
+
+CNF-Darner-gpt.diff reads from CNF to Darner. It covers the workspace Cargo.toml and Cargo.lock and the Rust source and Cargo manifests under apps and crates. Crate directory prefixes are aligned as "port" for comparison. File contents keep their original identifiers. The diff excludes external SDK binaries, shader assets, launchers and build output. The 262 CNF inputs and 455 Darner inputs include upstream divergence and local edits together.
+
+Display and frame pacing
+CNF's crates/larp-game/src/settings.rs defines LARP_RESOLUTION=2560x1440 at startup. This controls the output. With LARP_UPSCALER=fsr and LARP_UPSCALER_SCALE=quality, each internal render dimension is about two thirds of output, rounded to a multiple of 16. LARP_TEXTURE_DETAIL=full preserves requested streamed texture levels. The separate texture_quality setting is marked untested. The cap menu lists 30, 40 and 60, but crates/larp-hle/src/settings.rs parses LARP_FRAME_RATE as a numeric field in 1..1000, so 45 and 50 are valid requests. LARP_FRAME_GENERATION=0 disables generated frames. Achieved FPS and frame-time stability require a gameplay trace.
+
+AMD runtime
+LARP_FSR_PATH takes the folder containing the FidelityFX loader, upscaler and frame-generation DLLs. The three expected names exist under work/Darner/target/diag/fidelityfx. apps/larp/src/run.rs checks the title build and imports before enabling the upscaler. crates/larp-gpu/src/fsr.rs logs the actual provider under "runs" after context creation. A copied DLL set alone cannot confirm the selected provider. The mirror README's NVIDIA driver profile step does not apply to the RX 9070 XT.
+
+CPU and GPU changes
+Darner's equal-L3 split and dedicated submit-core fallback require explicit integration with CNF's thread creation and queue submission. No corresponding Darner affinity switches were found. File-backed CPU memory, page-buffer counts, range-locked readbacks, whole-process trimming, the tile heap budget and AMD device-loss split guard have no verified drop-in mapping. CNF has its own heap feeding and diagnostic paths (larp-gpu/src/heapfeed.rs and wcheap.rs). Carrying the Darner environment block across does not establish the same memory ownership, synchronization or thread placement. CPU work should first confirm the submit thread identity and record actual affinity masks across both CCDs. Memory and readback changes need correctness and artifact testing under load.
+
+Progress and in-game actions
+CNF uses LARP_DATA_DIR/<title id>/saves. Its provider uses the same fixed user ID, configuration path and length-prefixed manifest with numbered blobs as the Darner snapshot. The live title directory 7952987A was copied into work/CNF-data-gpt and verified against source SHA-256 hashes (6 manifests, 18 files). Point LARP_DATA_DIR at the absolute work/CNF-data-gpt folder. In-game load and re-save were not exercised.
+ReVIctory-0.60 implements AddCash in victory-hle/src/title_cheats.rs with overlay and outcome handling, and VICTORY_START_HIGH in title_settings.rs. CNF needs a separate menu/action integration for the money button. Full streamed texture detail is available in CNF, but it is not the entire startup high preset.

@@ -1,0 +1,23 @@
+### 1. Remaining Logical Errors
+
+1. **Baseline Locked Before Target Spec:** Step 2 locks a visual baseline while native 1440p remains an assumption pending user clarification. Historical performance (53.4 median / 43.9 p10 periodic FPS at `draws>=4000`) used FSR Balanced, 60 cap, Consistent60, and lowered effects. Moving to native 1440p with 75 sustained / 90 headroom drastically shifts GPU and VRAM load; tuning residency before confirming quality/upscaling risks optimizing the wrong working set.
+2. **Unproven "No Mip Fallback" Feasibility:** Full logs already hit 13,185 MiB used / 886 MiB headroom and auto mip drop 2 (line 11832) *under FSR Balanced and lowered effects*. Native 1440p increases VRAM demand further. Mandating "no mip fallback" (Step 6) before measuring unique active working-set bytes (Step 3) risks an unachievable constraint on 16 GB VRAM or PCIe thrashing/device loss.
+3. **Contaminated Baseline Across Correctness Fixes:** Step 4 fixes dual-cap `may_place` (`total` + `placeable`) plus `look():302` resets (where single-cap `b53f699e` `fetch_update` alone is insufficient) and missing sparse map/unmap opposite-queue waits (`be97eb58`). Those sync fixes alter timing; Step 7 A/Bs must compare against a *post-Step-4* baseline, not Step 2.
+4. **Incomplete Worker-Stall Attribution:** Because `IN_PLAY_NOW` (`blobs.rs:393-440`) is thread-local and `make.rs:1792` bypasses it, 610ms `made_by_this_thread=false` stalls remain unexplained. Step 3's worker telemetry must split queue wait, `DONE`/internal lock wait, cache I/O, compile time, and `notify_all` wakeup latency alongside ETW context-switch/CCD traces—otherwise priority inversion or 3-zone affinity starvation on 9950X3D2 stays indistinguishable from compiler cost.
+5. **Unowned Defects:** Save write denial (line 6944) and the 6 omitted breakable-glass PSOs (lines 205–210) lack explicit plan ownership. Failing saves risk soak corruption or OS I/O retries; omitted glass PSOs guarantee a gameplay hitch, a dropped draw (`ready:535-558`), or skewed routes.
+6. **Unproven Source-to-Binary Parity:** A manifest on a gitless tree does not prove current source reproduces the known staged exe hash. Initialize local git and verify build parity before patching.
+
+### 2. Acceptance Loopholes
+
+1. **Unbounded "Cold/New Scenes" Escape Hatch:** Separating cold/new scenes without strict entry criteria and a hard stall cap lets any 610ms stall or glass-compile hitch be reclassified out of "zero gameplay misses."
+2. **Global Median Hides Heavy-Scene Deficit:** Require >=90 FPS median specifically on worst-case heavy segments (`draws>=4000`), not merely across a route diluted by light traversal.
+3. **Undefined 13.333ms Measurement & Cap Mode:** Specify exact enforcement points (PresentMon display/present intervals plus CPU/GPU frame times; 60cap/Consistent60 disabled) and define cap mode for 75 sustained vs. 90 headroom (capping alters pipelining).
+4. **Unenforceable "No Artifacts":** Require automated zero counters (`dropped_draws==0`, `mip_drop==0`, `missing_pso_skips==0`, zero sparse sync hazards) plus visual capture checks on breakable glass and fast streaming transitions.
+5. **Underspecified Soak Criteria:** Define duration, RAM/VRAM growth ceiling, stream-refusal ceiling, and zero save-write failures.
+
+### 3. Priority Adjustments
+
+1. **Gate 0 (Before Step 2):** Confirm user quality/upscaling target, snapshot source into local git, verify staged-exe build parity, and fix save write denial (line 6944).
+2. **Early GPU/VRAM Feasibility Gate (End of Step 3):** Measure locked-target GPU frame time, unique VRAM working set, and CPU/unique-ID cost of the 3.11M/60s refused stream attempts. If native 1440p is structurally GPU- or VRAM-bound below target, renegotiate quality before Step 6–7 work.
+3. **Consolidate Correctness & Re-Baseline (Step 4–5):** Audit/resolve the 6 glass PSOs for AMD stability, validate epoch-safe dual-cap `may_place`, sparse map/unmap waits, and `ready:535-558` no-drop paths (retain timeouts; do not re-port `host.rs:4220` or swap in NVIDIA-only `1.2.6rc` / wholesale AMD `4.6.1`), then freeze a clean post-correctness perf baseline.
+4. **Defer Affinity/Subrender Tuning (Step 7b):** Change 3-zone affinity and 6 subrender only after GPU/VRAM headroom and worker stalls are isolated—first testing whether current 3-zone affinity *causes* the 610ms waits.

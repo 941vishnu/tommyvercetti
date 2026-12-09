@@ -1,0 +1,72 @@
+### Executive Assessment & Critical Review of Assumptions
+
+**Feasibility cannot be promised until uncapped CPU vs. GPU attribution is measured.** The supplied log (`larp-gemini-20261208-111158.log`) cannot validate a 90 FPS (11.11 ms) target or 75 FPS (13.333 ms) floor for three reasons:
+1. **Hard 60 FPS cap:** `LARP_FRAME_RATE=60` clamps ceiling output (L1, L28, L60), masking headroom.
+2. **Coarse window aggregation:** Metrics are quantiles of ~5-second reporting windows, **not** frame-level lows. Even capped at 60 FPS, heavy draw windows (`draws_ge_4000`, 2,363 windows) average **53.4 FPS median** (18.7 ms) and **43.9 FPS p10** (22.8 ms) at `median_busy=94`, while `maxWindowP99=128 ms` and `maxPresentMs=1565.8 ms` prove severe frame-level excursions. Reaching 11.11 ms / 13.333 ms requires ~40–45%+ frame-time reduction on heavy scenes without quality cuts.
+3. **Quality baseline risk:** The run used `Consistent60` (downscaled shadows/volumetrics/BVH/RT/SSRO, FSR Balanced `0.580`, `auto_mip_drop=1`; L1, L28, L60) and suffered texture/model stream refusals (L23210). Any optimization claim must lock a clean visual baseline first.
+
+---
+
+### Ranked Findings
+
+#### 1. Unattributed Frame-Time Bottleneck & Missing Frame/GPU Telemetry (Priority 1)
+`median_busy` rises from 87% (`all`) to 94% (`draws_ge_4000`), but the log does not separate GPU active time, CPU recording/submission time, queue-ready/running scheduler delay, or present sync waits. On an RX 9070 XT 16 GB (L37) running 1440p FSR Balanced with `wave=64` (L39) and `async compute off` (L32), we do not know whether 18.7 ms median heavy-window time is GPU-bound (shader/barrier/translation cost) or CPU-bound (6 recording threads + submit core + D3D12.X translation). Optimizing CPU threads blindly if GPU time is already >13.3 ms will fail the target.
+
+#### 2. 578–610 ms Pipeline Wait Stalls vs. 0.7 ms Driver Blob Loads (Priority 2)
+All five logged stalls (`waitCount=5`, L2488, L10631–10632, L17423–17424) expose a **~850x mismatch** between wall-clock stall time and driver PSO creation time:
+- **Wall-clock wait:** 578–610 ms per event (`blocked_ms_total=4905.515 ms` cumulative), all `made_by_this_thread=false`, `compute=false`, `lasting=false`, and all `[mesh, pixel]` pairs. Pairs at L10631–10632 and L17423–17424 woke within **2 µs** of each other on identical shader pairs.
+- **Driver blob duration:** `created_in_play_compiled=0`; all 6 in-play PSOs loaded from cached blobs totaling **`from_blob_driver_ms=3.0 ms`** (`from_blob_longest_ms=0.7 ms`).
+
+Source inspection of `crates/larp-gpu/src/pipeline/make.rs` highlights four concrete root-cause candidates—none solvable by dropping draws:
+- **Correctness-mandated unbounded wait:** `waits_for_all()` (L658–668) intentionally bypasses a 4 ms drop budget when the title watchdog is fed, because dropped draws corrupt persistent frame-to-frame caches (hair, sky, light caches; L650–657). Do **not** enable `LARP_PIPELINE_WAIT_MS` timeouts.
+- **State-transition lockout:** `claim()` (L1011–1019) only claims `QUEUED` or `REQUESTED`. Because `made_by_this_thread=false` on every stall, a background worker (or another thread) had already set `MAKING`, forcing title threads into `wait_for()`'s `DONE` condvar loop with a 1 s `wait_timeout` (L769–789).
+- **Mid-item priority inversion:** Workers on CCD1 (`make.rs:1759`, `placement.rs:426–431`) only update thread priority *between* items (L1770–1784). If a worker pulls a non-urgent PSO at `THREAD_PRIORITY_BELOW_NORMAL` and a title thread subsequently blocks on that same `MAKING` PSO (`IN_WAIT > 0`), the worker is **not** boosted mid-flight while contending with CCD1 I/O, DirectStorage, relay/lander, and wide-copy threads.
+- **Unmeasured pre-driver stall or missed-wake publication:** `from_blob_driver_ms` excludes blob disk I/O, decompression, archive lock contention, and `OnceLock`/`DONE` wakeup latency. If `p.made` is set and `DONE` notified without holding `DONE`'s mutex, waiters can miss the wake until a subsequent unrelated pipeline signals `DONE` ~600 ms later (explaining simultaneous 2 µs dual-thread wakes).
+- **Residency tradeoff:** Hot drawn PSOs from prior runs are **already retained** via `note_drawn` (`make.rs:528–531`), while newly encountered graphics PSOs are evicted after startup precompile (L16–25). Blindly setting `LARP_KEEP_GRAPHICS_PIPELINES=1` retains all ~95,000 PSOs (~11.7 GB resident, L21–25)—risky on 32 GB RAM—so selective working-set residency is required instead.
+
+#### 3. Streamed Memory Refusal Storm & VRAM Headroom Tension (Priority 3)
+`larp_gpu::pager` logged 9 refusal windows, peaking at **3,112,702 refusals (401,493.2 MB) in 60 s** (~51.9k refusals/sec; L23210) against `stream_budget_mb=5376` (`5043.5 MB` used), with `0` arena-room refusals. This creates both a **visual fidelity defect** (lower-detail/missing models and textures) and sustained CPU/lock churn from tight retry loops. However, `vramUsedMax=12688 MB` against `card_budget_mb=12800` and `minLiveHeadroom=1417 MB` (16,191 MB card; L1, L37) means VRAM is tight at peak—blindly raising `stream_budget_mb` without auditing residency risks DXGI eviction/paging cliffs.
+
+#### 4. Active 3-Zone CPU Topology & Unverified Scaling Assumptions (Priority 4)
+The 3-zone L3 partition for the Ryzen 9950X3D2 is **already active** (`placement.rs:175–250, 396–431`; L27): CCD0 `0–13` (title + 6 recording threads), CCD0 `14–15` (`ABOVE_NORMAL` submit lane), CCD1 `16–31` (offload). Remaining unverified questions for 90 FPS scaling:
+- Cross-CCD cache-line bouncing on `frame_thread` (`larp-relay`, `larp-land`, `larp-wide-*`, `larp-textures` bound to CCD1; `placement.rs:416–422`).
+- Whether `recording threads: 6` (L32) or single-core submit (`14–15`) saturates at 1.5x frame rate.
+- `async compute off` (L32) serializes compute/graphics on RX 9070 XT.
+
+#### 5. Runtime Hygiene Errors (Priority 5)
+`xgamesave` failed with `os error 5` (L6944; possible file-handle/AV lock) and `SDL3.dll` was absent (L57; XInput fallback). Fix save lock contention so benchmark runs do not stall on I/O retries.
+
+---
+
+### Existing vs. Missing Behavior
+
+| Area | Existing Behavior (Verified) | Missing Behavior (Required) |
+| :--- | :--- | :--- |
+| **Telemetry** | ~5 s window FPS quantiles, `median_busy`, `maxWindowP99`, `waitCount` | Uncapped per-frame CPU/GPU/Present times, GPU pass timestamps, ETW ready-queue/running CPU attribution |
+| **PSO Waits** | `waits_for_all` preserves correctness (`make.rs:658–668`); `note_drawn` retains prior-run drawn PSOs (`make.rs:528–531`) | Phase timing (`queued→io→driver→made→wake`), mutex-safe wake audit, mid-item priority boost, bounded RAM working-set residency |
+| **CPU Affinity** | 3-zone L3 layout active (`0-13` / `14-15` / `16-31`, `placement.rs:175–250`) | Per-zone ready-queue/contention profiling, `frame_thread` locality & `recording_threads` scaling A/B |
+| **Memory/VRAM** | Fixed `card=12800`, `stream=5376`, `place=8192`, `auto_mip_drop=1` (L1) | Per-heap VRAM residency breakdown, refusal-rate backoff/hysteresis, safe headroom-aware streaming budget |
+| **GPU Execution** | RX 9070 XT, `wave=64`, FSR `auto` (4.1.2/3.1.6/2.3.4), `async compute off` | RGP/PIX barrier & shader-occupancy profile, FSR version cost/quality A/B, async-compute correctness/perf A/B |
+
+---
+
+### Top-Down Optimization Plan: Experiments & Risk/Acceptance Gates
+
+#### Phase 0: Uncapped Baseline & Attribution (Do First)
+- **Experiment 0.1:** Run a repeatable heavy-scene traversal loop with `LARP_FRAME_RATE` uncapped (or ≥120), FG OFF, fixed quality preset (auditing `auto_mip_drop=0` vs `1`), capturing per-frame PresentMon/ETW (`frame_ms`, `gpu_busy_ms`, `cpu_busy_ms`, `present_ms`), WPR CPU ready-queue/running metrics per zone (`0-13`, `14-15`, `16-31`), and RGP/D3D12 pass timestamps.
+- **Experiment 0.2:** Instrument `Pending` lifecycle timestamps (`requested`, `worker_dequeue`, `blob_io`, `driver_create`, `made_set`, `notify_all`, `waiter_wake`, worker priority) and pager heap/VRAM breakdown.
+- **Gate 0 (Feasibility Check):** Partition heavy-scene 99th-percentile frame time into GPU vs. CPU vs. Stalls. If pure GPU time at target quality exceeds 13.33 ms, prioritize Phase 3 GPU translation/barrier/async-compute work before promising 90/75 FPS.
+
+#### Phase 1: No-Drop Pipeline Wait Prevention
+- **Experiment 1.1 (Wakeup & Priority Fix):** Audit `Pending::make()` publication to guarantee `p.made` store + `DONE.notify_all()` synchronizes under `DONE`'s mutex (eliminating lost wakes). Add immediate priority boost of any worker currently executing a `MAKING` PSO when `IN_WAIT > 0`, or dedicate an elevated urgent blob-load lane on CCD1.
+- **Experiment 1.2 (Blob I/O & Selective Residency):** Profile pre-driver blob read/decompression locks; pre-load/retain high-frequency `[mesh, pixel]` and recently drawn PSO working sets under an explicit RAM cap (e.g., 2–4 GB on 32 GB RAM) instead of all 95k (11.7 GB).
+- **Risk/Acceptance Gate 1:** Zero dropped draws (`dropWindows=0`), zero shader semantic changes, visual parity verified on hair/sky/light caches, max in-play blob wait ≤5 ms (down from 610 ms), RAM working set stays comfortably within 32 GB with zero hard-page-fault spikes.
+
+#### Phase 2: Pager Refusal Elimination & Safe VRAM Tuning
+- **Experiment 2.1:** Using Phase 0's VRAM breakdown, identify why `vramUsedMax=12688 MB` leaves only `1417 MB` headroom while `stream_budget_mb=5376` refuses 52k requests/s. Test incremental `stream_budget_mb` / `place_cap_mb` adjustments and non-busy-loop pager backoff/eviction hysteresis without lowering texture/mip quality.
+- **Risk/Acceptance Gate 2:** `refusalWindows=0` (or near-zero transient) with `minLiveHeadroom >= 1500 MB`, zero DXGI oversubscription/shared-RAM spill, and zero missing/low-detail streamed assets.
+
+#### Phase 3: Sustained 90 FPS / 75 FPS Floor Scaling (Driven by Phase 0 Attribution)
+- **Experiment 3.1 (If GPU-bound):** Inspect RGP captures for redundant D3D12.X resource barriers, sub-optimal wave occupancy, FSR 4.1.2 vs. 3.1.6 frame-time/visual delta, and controlled A/B of `async compute on` (verifying synchronization hazards).
+- **Experiment 3.2 (If CPU-bound):** Compare CCD1 vs. CCD0 placement for `frame_thread` (`larp-relay`/`larp-land`), test `recording threads` (e.g., 6 vs. 8) and `LARP_SUBMIT_CORE` contention via ETW ready-queue delay.
+- **Final Acceptance Gate:** On locked quality (FG OFF, no artifacts, no quality reductions), achieve ≥90 FPS median (≤11.11 ms) and sustained ≥75 FPS frame-level 1%/p99 floor (≤13.333 ms) across heavy scenes, confirmed by frame-level PresentMon/ETW traces rather than 5-second window averages.
