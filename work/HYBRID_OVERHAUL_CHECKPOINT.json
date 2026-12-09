@@ -1,0 +1,61 @@
+﻿{
+    "updated_at":  "2026-12-09T12:36:28.3623426+05:30",
+    "current_milestone":  "M1",
+    "current_status":  "DONE",
+    "next_milestone":  "M2",
+    "build_rs_sha256_verified":  "37706FED0646FFE2CEC1CA3A13FFB2FF387B194967C72843C6C56F99E8A39503",
+    "total_changed_files_since_v18":  13,
+    "changed_files_since_v18":  [
+                                    "crates\\larp-hle\\src\\mousehook.rs",
+                                    "crates\\larp-hle\\src\\vehicle.rs",
+                                    "crates\\larp-hle\\src\\modules\\files.rs",
+                                    "crates\\larp-hle\\src\\modules\\gameinput.rs",
+                                    "crates\\larp-hle\\src\\modules\\lifecycle.rs",
+                                    "crates\\larp-hle\\src\\modules\\xasync.rs",
+                                    "crates\\larp-hle\\src\\modules\\gameinput\\haptics.rs",
+                                    "crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs",
+                                    "crates\\larp-hle\\src\\modules\\gameinput\\sdl.rs",
+                                    "crates\\larp-hle\\src\\settings\\extra.rs",
+                                    "crates\\larp-loader\\src\\crash.rs",
+                                    "crates\\larp-loader\\src\\vehicle_notch.rs",
+                                    "apps\\larp\\src\\mips.rs"
+                                ],
+    "latest_notes":  "M1 complete \u0026 verified green: Fixed 0-or-100 LT/RT trigger hijacking + progressive trigger/KB driving curves, SDL3+DualSense coexistence, live 1:1 mouse/auto-center/wheel/notch fixes, XTaskQueue CCD0 affinity + min-heap timer + wait-idle terminate, overlapped ReadFile DMA tracking, deleted nested VEH emulate_amd_only, clean end_title F10 restart, haptics active gate, bc_level0 null guard.",
+    "checkpoint_dir":  "D:\\CNF-build-target-gemini\\checkpoints\\M1",
+    "history":  [
+                    {
+                        "timestamp":  "2026-12-09T12:24:12.2120609+05:30",
+                        "milestone":  "M0",
+                        "status":  "DONE",
+                        "next_milestone":  "M1",
+                        "changed_files_since_v18":  [
+
+                                                    ],
+                        "changed_count":  0,
+                        "notes":  "v18 baseline backed up and 27-agent audit mirrored to work\\audit-v18-mirror"
+                    },
+                    {
+                        "timestamp":  "2026-12-09T12:36:28.3623426+05:30",
+                        "milestone":  "M1",
+                        "status":  "DONE",
+                        "next_milestone":  "M2",
+                        "changed_files_since_v18":  [
+                                                        "crates\\larp-hle\\src\\mousehook.rs",
+                                                        "crates\\larp-hle\\src\\vehicle.rs",
+                                                        "crates\\larp-hle\\src\\modules\\files.rs",
+                                                        "crates\\larp-hle\\src\\modules\\gameinput.rs",
+                                                        "crates\\larp-hle\\src\\modules\\lifecycle.rs",
+                                                        "crates\\larp-hle\\src\\modules\\xasync.rs",
+                                                        "crates\\larp-hle\\src\\modules\\gameinput\\haptics.rs",
+                                                        "crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs",
+                                                        "crates\\larp-hle\\src\\modules\\gameinput\\sdl.rs",
+                                                        "crates\\larp-hle\\src\\settings\\extra.rs",
+                                                        "crates\\larp-loader\\src\\crash.rs",
+                                                        "crates\\larp-loader\\src\\vehicle_notch.rs",
+                                                        "apps\\larp\\src\\mips.rs"
+                                                    ],
+                        "changed_count":  13,
+                        "notes":  "M1 complete \u0026 verified green: Fixed 0-or-100 LT/RT trigger hijacking + progressive trigger/KB driving curves, SDL3+DualSense coexistence, live 1:1 mouse/auto-center/wheel/notch fixes, XTaskQueue CCD0 affinity + min-heap timer + wait-idle terminate, overlapped ReadFile DMA tracking, deleted nested VEH emulate_amd_only, clean end_title F10 restart, haptics active gate, bc_level0 null guard."
+                    }
+                ]
+}

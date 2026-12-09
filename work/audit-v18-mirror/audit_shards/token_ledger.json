@@ -1,0 +1,460 @@
+{
+  "checkpoint": "Stage3_Complete",
+  "pricing_basis": {
+    "medium_tier_per_1m_usd": {
+      "in": 0.5,
+      "cache": 0.05,
+      "out": 3.0
+    },
+    "pro_tier_comparison_per_1m_usd": {
+      "in": 2.0,
+      "cache": 0.2,
+      "out": 12.0
+    }
+  },
+  "totals": {
+    "agents_tracked": 27,
+    "turns": 107,
+    "uncached_input_tokens": 5449700,
+    "cache_read_tokens": 9791829,
+    "output_tokens": 731319,
+    "total_tokens": 15972848,
+    "cache_hit_pct": 64.2,
+    "est_cost_medium_usd": 5.4084,
+    "est_cost_pro_ref_usd": 21.6336
+  },
+  "agents": [
+    {
+      "agent_id": "COORDINATOR",
+      "stage": "STAGE0",
+      "role": "Pipeline Coordinator",
+      "conversation_id": "3cb85d0d-9d0c-4033-bfbd-9f500d270b7c",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 20097,
+      "cache_read_tokens": 855439,
+      "output_tokens": 13654,
+      "total_tokens": 889190,
+      "est_cost_medium_usd": 0.0938,
+      "est_cost_pro_ref_usd": 0.3751
+    },
+    {
+      "agent_id": "PROBE",
+      "stage": "STAGE0",
+      "role": "Probe",
+      "conversation_id": "26b85eed-16a0-4e24-9b38-b7235c2c1e70",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 2,
+      "input_tokens": 6559,
+      "cache_read_tokens": 1986,
+      "output_tokens": 207,
+      "total_tokens": 8752,
+      "est_cost_medium_usd": 0.004,
+      "est_cost_pro_ref_usd": 0.016
+    },
+    {
+      "agent_id": "S01",
+      "stage": "STAGE1",
+      "role": "S01 D3D12 Host Core, Device, Pools & Memory Helpers",
+      "conversation_id": "270dd873-8be6-47fa-8575-9efe7dc78b09",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 2,
+      "input_tokens": 147124,
+      "cache_read_tokens": 5524,
+      "output_tokens": 27201,
+      "total_tokens": 179849,
+      "est_cost_medium_usd": 0.1554,
+      "est_cost_pro_ref_usd": 0.6218
+    },
+    {
+      "agent_id": "S02",
+      "stage": "STAGE1",
+      "role": "S02 D3D12 Queue Submission, Relay, Present & Sync",
+      "conversation_id": "3ed68ea0-213f-4cf9-be5d-6ecb17d2e107",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 155120,
+      "cache_read_tokens": 155660,
+      "output_tokens": 29298,
+      "total_tokens": 340078,
+      "est_cost_medium_usd": 0.1732,
+      "est_cost_pro_ref_usd": 0.6929
+    },
+    {
+      "agent_id": "S03",
+      "stage": "STAGE1",
+      "role": "S03 Draw/Dispatch Hot Path, Root Tables & Indirect Execution",
+      "conversation_id": "c0c927a5-302c-4b56-9ed6-23d501725834",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 197767,
+      "cache_read_tokens": 74313,
+      "output_tokens": 26304,
+      "total_tokens": 298384,
+      "est_cost_medium_usd": 0.1815,
+      "est_cost_pro_ref_usd": 0.726
+    },
+    {
+      "agent_id": "S04",
+      "stage": "STAGE1",
+      "role": "S04 Command Lists, Enhanced Barriers, Render Passes & Queues",
+      "conversation_id": "c1768c31-c599-43c5-aa93-6129f1b3bf69",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 211819,
+      "cache_read_tokens": 116618,
+      "output_tokens": 19449,
+      "total_tokens": 347886,
+      "est_cost_medium_usd": 0.1701,
+      "est_cost_pro_ref_usd": 0.6803
+    },
+    {
+      "agent_id": "S05",
+      "stage": "STAGE1",
+      "role": "S05 Bindless 2M Descriptor Heap, Staging & View Retirement",
+      "conversation_id": "9acca99d-23ec-43c3-9373-601ee2d16f4d",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 201534,
+      "cache_read_tokens": 140279,
+      "output_tokens": 19866,
+      "total_tokens": 361679,
+      "est_cost_medium_usd": 0.1674,
+      "est_cost_pro_ref_usd": 0.6695
+    },
+    {
+      "agent_id": "S06",
+      "stage": "STAGE1",
+      "role": "S06 Shadow Buffers, HeapFeed, Write-Combined Heap & Readbacks",
+      "conversation_id": "4ebd0db4-a7d1-4544-96e0-99ceb5e0d65a",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 247337,
+      "cache_read_tokens": 351055,
+      "output_tokens": 21319,
+      "total_tokens": 619711,
+      "est_cost_medium_usd": 0.2052,
+      "est_cost_pro_ref_usd": 0.8207
+    },
+    {
+      "agent_id": "S07",
+      "stage": "STAGE1",
+      "role": "S07 VRAM Residency, Page Watcher, Placed Heaps & Tiled/Sparse Memory",
+      "conversation_id": "609e5889-453c-4d47-baae-3eb06a398906",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 219669,
+      "cache_read_tokens": 106859,
+      "output_tokens": 28929,
+      "total_tokens": 355457,
+      "est_cost_medium_usd": 0.202,
+      "est_cost_pro_ref_usd": 0.8079
+    },
+    {
+      "agent_id": "S08",
+      "stage": "STAGE1",
+      "role": "S08 Texture Detiling, Mip Streaming, Format Casting & Depth Twins",
+      "conversation_id": "c3b9c1a0-6317-4ee6-9dd0-4e7034323dbc",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 234876,
+      "cache_read_tokens": 107095,
+      "output_tokens": 26276,
+      "total_tokens": 368247,
+      "est_cost_medium_usd": 0.2016,
+      "est_cost_pro_ref_usd": 0.8065
+    },
+    {
+      "agent_id": "S09",
+      "stage": "STAGE1",
+      "role": "S09 Hardware Ray Tracing / BVH & Async PSO Compilation/Cache",
+      "conversation_id": "89a20a0f-bfdd-4530-ae49-9ab252cdd546",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 275255,
+      "cache_read_tokens": 264736,
+      "output_tokens": 24497,
+      "total_tokens": 564488,
+      "est_cost_medium_usd": 0.2244,
+      "est_cost_pro_ref_usd": 0.8974
+    },
+    {
+      "agent_id": "S10A",
+      "stage": "STAGE1",
+      "role": "S10A Upscalers (FSR4/DLSS), FrameGen, Reflex/AntiLag2 & HDR Display",
+      "conversation_id": "c37b68e7-10dd-46b1-b100-5ade79c65ce4",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 217043,
+      "cache_read_tokens": 271879,
+      "output_tokens": 23316,
+      "total_tokens": 512238,
+      "est_cost_medium_usd": 0.1921,
+      "est_cost_pro_ref_usd": 0.7683
+    },
+    {
+      "agent_id": "S10B",
+      "stage": "STAGE1",
+      "role": "S10B GPU Overlay, Frame Capture, DRED/TDR & Diagnostics Telemetry",
+      "conversation_id": "14a90f27-d283-4a8c-af85-460dcfc724ef",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 202128,
+      "cache_read_tokens": 292708,
+      "output_tokens": 29064,
+      "total_tokens": 523900,
+      "est_cost_medium_usd": 0.2029,
+      "est_cost_pro_ref_usd": 0.8116
+    },
+    {
+      "agent_id": "S11",
+      "stage": "STAGE1",
+      "role": "S11 Shader Translator: GFX10->DXIL Instruction Lowering (Part 1)",
+      "conversation_id": "024e38a8-252f-4b43-81d8-4b73e604b4ec",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 2,
+      "input_tokens": 167212,
+      "cache_read_tokens": 7829,
+      "output_tokens": 22907,
+      "total_tokens": 197948,
+      "est_cost_medium_usd": 0.1527,
+      "est_cost_pro_ref_usd": 0.6109
+    },
+    {
+      "agent_id": "S12",
+      "stage": "STAGE1",
+      "role": "S12 Shader Translator: GFX10 ISA Decoder & Lowering (Part 2)",
+      "conversation_id": "0209b7a7-c652-40df-9010-3a89617e3aa2",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 224099,
+      "cache_read_tokens": 172094,
+      "output_tokens": 60299,
+      "total_tokens": 456492,
+      "est_cost_medium_usd": 0.3016,
+      "est_cost_pro_ref_usd": 1.2062
+    },
+    {
+      "agent_id": "S13",
+      "stage": "STAGE1",
+      "role": "S13 Shader IR, Bindless Resource Lowering & DXIL Container Emission",
+      "conversation_id": "c52270f4-7360-466d-99e0-253dcb4e98b1",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 220020,
+      "cache_read_tokens": 105106,
+      "output_tokens": 29706,
+      "total_tokens": 354832,
+      "est_cost_medium_usd": 0.2044,
+      "est_cost_pro_ref_usd": 0.8175
+    },
+    {
+      "agent_id": "S14",
+      "stage": "STAGE1",
+      "role": "S14 Shader LLVM Bitcode Optimizer, Wave64/RayQuery & Hash Patches",
+      "conversation_id": "7a8703ae-4753-4589-b26e-cc3f63d87f85",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 6,
+      "input_tokens": 365235,
+      "cache_read_tokens": 944326,
+      "output_tokens": 53562,
+      "total_tokens": 1363123,
+      "est_cost_medium_usd": 0.3905,
+      "est_cost_pro_ref_usd": 1.5621
+    },
+    {
+      "agent_id": "S15",
+      "stage": "STAGE1",
+      "role": "S15 Asset Codecs (BCPack/Texture/XMA2), Core Config, PE & Pipeline Cache",
+      "conversation_id": "38cc13ae-1737-46b5-8b1b-2386a051b452",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 159642,
+      "cache_read_tokens": 222216,
+      "output_tokens": 25860,
+      "total_tokens": 407718,
+      "est_cost_medium_usd": 0.1685,
+      "est_cost_pro_ref_usd": 0.674
+    },
+    {
+      "agent_id": "S16",
+      "stage": "STAGE1",
+      "role": "S16 Native PC Input: Mouse/KB, Analog Triggers, DualSense/SDL3 & Vehicle Controls",
+      "conversation_id": "4dd379a6-3f42-49cd-a503-c51966913923",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 227610,
+      "cache_read_tokens": 355172,
+      "output_tokens": 25828,
+      "total_tokens": 608610,
+      "est_cost_medium_usd": 0.209,
+      "est_cost_pro_ref_usd": 0.8362
+    },
+    {
+      "agent_id": "S17",
+      "stage": "STAGE1",
+      "role": "S17 HLE DirectStorage, XMem Virtual Memory, Dual-CCD Placement & Kernel Sync",
+      "conversation_id": "045410a7-af10-41e8-80e1-9374931d63b8",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 179569,
+      "cache_read_tokens": 263349,
+      "output_tokens": 35162,
+      "total_tokens": 478080,
+      "est_cost_medium_usd": 0.2084,
+      "est_cost_pro_ref_usd": 0.8338
+    },
+    {
+      "agent_id": "S18",
+      "stage": "STAGE1",
+      "role": "S18 HLE Audio/DSP/Bink, PC Graphics Settings Menu, Saves & Xbox Services",
+      "conversation_id": "8a272705-79b4-4d26-b439-5618d5c12a77",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 274639,
+      "cache_read_tokens": 272915,
+      "output_tokens": 19661,
+      "total_tokens": 567215,
+      "est_cost_medium_usd": 0.2099,
+      "est_cost_pro_ref_usd": 0.8398
+    },
+    {
+      "agent_id": "S19",
+      "stage": "STAGE1",
+      "role": "S19 App Runtime: Binary Detours, Subrender Workers, Heap/Mip Hooks & Launch",
+      "conversation_id": "bcc5f7c7-7653-4af9-a702-c8822d171acc",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 267500,
+      "cache_read_tokens": 337717,
+      "output_tokens": 27627,
+      "total_tokens": 632844,
+      "est_cost_medium_usd": 0.2335,
+      "est_cost_pro_ref_usd": 0.9341
+    },
+    {
+      "agent_id": "S20",
+      "stage": "STAGE1",
+      "role": "S20 Title Hooks, PC Prompts, PE Relocation, VEH Console Traps & TLS Watch",
+      "conversation_id": "9ce1e59b-f1e9-4994-b84b-7eeaf7263712",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 241829,
+      "cache_read_tokens": 339397,
+      "output_tokens": 31065,
+      "total_tokens": 612291,
+      "est_cost_medium_usd": 0.2311,
+      "est_cost_pro_ref_usd": 0.9243
+    },
+    {
+      "agent_id": "ARCH_CPU_SHADER_IO",
+      "stage": "STAGE2",
+      "role": "Architect: Shader DXIL, Zen5 Dual-CCD & DirectStorage",
+      "conversation_id": "c59de0a8-534d-4db6-b0f1-f8d233e62aff",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 3,
+      "input_tokens": 103379,
+      "cache_read_tokens": 160136,
+      "output_tokens": 24013,
+      "total_tokens": 287528,
+      "est_cost_medium_usd": 0.1317,
+      "est_cost_pro_ref_usd": 0.5269
+    },
+    {
+      "agent_id": "ARCH_GPU",
+      "stage": "STAGE2",
+      "role": "Architect: D3D12 GPU, Memory & Frame Pacing",
+      "conversation_id": "4d7348fa-0d03-4aed-b892-c6767433dd8b",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 7,
+      "input_tokens": 224973,
+      "cache_read_tokens": 680195,
+      "output_tokens": 22403,
+      "total_tokens": 927571,
+      "est_cost_medium_usd": 0.2137,
+      "est_cost_pro_ref_usd": 0.8548
+    },
+    {
+      "agent_id": "ARCH_NATIVE_PC",
+      "stage": "STAGE2",
+      "role": "Architect: Native PC Controls, Triggers, Display & Audio",
+      "conversation_id": "65cdfedd-0c49-4680-8609-f5c63290a4d9",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 4,
+      "input_tokens": 87351,
+      "cache_read_tokens": 197893,
+      "output_tokens": 17267,
+      "total_tokens": 302511,
+      "est_cost_medium_usd": 0.1054,
+      "est_cost_pro_ref_usd": 0.4215
+    },
+    {
+      "agent_id": "PRINCIPAL_VERIFIER",
+      "stage": "STAGE3",
+      "role": "Principal Verifier & Master Architect",
+      "conversation_id": "ae4e2a6d-8e98-4198-b173-29fc634d5b06",
+      "models": [
+        "Gemini 4 Carbon (Medium)"
+      ],
+      "turns": 13,
+      "input_tokens": 370314,
+      "cache_read_tokens": 2989333,
+      "output_tokens": 46579,
+      "total_tokens": 3406226,
+      "est_cost_medium_usd": 0.4744,
+      "est_cost_pro_ref_usd": 1.8974
+    }
+  ]
+}

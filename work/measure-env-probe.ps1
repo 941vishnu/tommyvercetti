@@ -1,0 +1,2 @@
+"MEASURE_PROBE|" + $env:VICTORY_STATS_LOG + "|" + $env:VICTORY_PANEL_LOG + "|" + $env:VICTORY_LOG_FILE
+$global:LASTEXITCODE = 0

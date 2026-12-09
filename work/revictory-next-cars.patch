@@ -1,0 +1,147 @@
+diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
+index 91cf242..6d47a14 100644
+--- a/crates/victory-gpu/src/descriptor/host.rs
++++ b/crates/victory-gpu/src/descriptor/host.rs
+@@ -2355,6 +2355,12 @@ impl TextureQueue {
+         }
+         let write = self.next_write();
+         let (since, waited, away) = self.kept(index);
++        // Keep the first table grace deadline across repeated table writes.
++        // A previously immediate upload still gets a grace period on its first table write.
++        // Adapted from VIda 471c423.
++        let due = self.slots.get(&index)
++            .filter(|entry| entry.looks == 0 && entry.due != 0)
++            .map_or(due, |entry| entry.due.min(due));
+         self.insert(index, Waiting { due, written: frame, write, looks: 0, mapped: 0, checked: (0, 0, 0, 0, 0), since, waited, away });
+     }
+ 
+diff --git a/crates/victory-gpu/src/descriptor/host/tests.rs b/crates/victory-gpu/src/descriptor/host/tests.rs
+index 13061ce..6c887d6 100644
+--- a/crates/victory-gpu/src/descriptor/host/tests.rs
++++ b/crates/victory-gpu/src/descriptor/host/tests.rs
+@@ -1237,6 +1237,16 @@ fn the_texture_queue_serves_the_newest_writes_first() {
+     assert!(q.due(16, 100).iter().any(|d| d.0 == 98));
+ }
+ 
++#[test]
++fn repeated_writes_do_not_push_back_the_first_upload() {
++    let mut queue = TextureQueue::default();
++    queue.written(5, 10, 13, false);
++    queue.written(5, 11, 14, false);
++    queue.written(5, 12, 15, false);
++    assert!(queue.due(12, 1).is_empty());
++    assert_eq!(queue.due(13, 1), [(5, queue.slots[&5].write)]);
++}
++
+ /// The queue in shards serves what one queue would, in the same order,
+ /// with the same census, through writes, looks that found nothing,
+ /// uploads and slots held for lack of room.
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index 61e62b3..f217e29 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -7509,6 +7509,42 @@ pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
+     lookup(address, len, false)
+ }
+ 
++/// Resolve a read-only root view without truncating reads at a shadow window boundary.
++/// Based on MTrv0/VIctory-AMD-UM e923457 and the VIda backport in 471c423.
++pub(crate) fn find_root_with<T>(address: u64, f: impl FnOnce(&Arc<Shadow>) -> T) -> Option<T> {
++    static REACH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    let reach = *REACH.get_or_init(|| {
++        let kb = std::env::var("VICTORY_ROOT_REACH_KB")
++            .ok()
++            .and_then(|value| value.trim().parse::<u64>().ok())
++            .unwrap_or(256);
++        (kb.min(4096) << 10).next_multiple_of(64 << 10)
++    });
++    let end = address.checked_add(1)?;
++    if let Some(bridge) = root_bridge_window(address, reach) {
++        let in_buffer = buffers_read()
++            .range(..=(address, usize::MAX))
++            .rev()
++            .take(64)
++            .any(|(_, entry)| entry.end >= end);
++        if !in_buffer && let Some(shadow) = loose_window(address, end, true, false, Some(bridge)) {
++            return Some(f(&shadow));
++        }
++    }
++    find_with(address, 1, f)
++}
++
++/// Join the end of one cell and the beginning of the next when a root view
++/// could read beyond its cell.
++fn root_bridge_window(address: u64, reach: u64) -> Option<(u64, u64)> {
++    let boundary = (address & !(WINDOW - 1)).checked_add(WINDOW)?;
++    if boundary - address >= reach {
++        return None;
++    }
++    boundary.checked_add(reach)?;
++    Some((boundary - reach, 2 * reach))
++}
++
+ /// As [`find`], for an ask that is done with the copy when its list has
+ /// run (a draw's vertex and index buffers, indirect arguments): outside
+ /// buffer objects it takes a window that is there already and holds the
+@@ -8228,12 +8264,24 @@ fn loose_held(
+ }
+ 
+ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Shadow>> {
++    loose_window(address, end, unsized_ask, any, None)
++}
++
++fn loose_window(
++    address: u64,
++    end: u64,
++    unsized_ask: bool,
++    any: bool,
++    bridge: Option<(u64, u64)>,
++) -> Option<Arc<Shadow>> {
+     let (cell, _) = window_of(address, end, WINDOW);
+-    let named = window_of(address, end, if unsized_ask { WINDOW } else { window() });
++    let named = bridge.unwrap_or_else(|| window_of(address, end, if unsized_ask { WINDOW } else { window() }));
+     // Under the lock, with the handing out: see `let_go_idle`.
+     let note = |shadow: &Shadow| noted(shadow, address, end, unsized_ask);
+     let choose = |map: &BTreeMap<(u64, u64), Arc<Shadow>>| {
+-        if unsized_ask && tails() {
++        if bridge.is_some() {
++            named
++        } else if unsized_ask && tails() {
+             let there = map.range((cell, 0)..=(address, u64::MAX)).map(|(key, _)| *key);
+             longest_tail(there, address, end).unwrap_or_else(|| tail_of(address, end))
+         } else if any && fine() && !unsized_ask {
+@@ -8629,7 +8677,7 @@ pub(crate) fn exact_line(frames: f64) {
+ #[cfg(test)]
+ mod window_tests {
+     use super::{
+-        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
++        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits, root_bridge_window,
+         tail_of, trimmed, window_of, window_victims,
+     };
+ 
+@@ -8823,6 +8871,18 @@ mod window_tests {
+             assert!(start % g == 0 && len % g == 0);
+         }
+     }
++
++    #[test]
++    fn root_views_bridge_only_near_a_cell_boundary() {
++        let boundary = 2 * WINDOW;
++        let reach = 256 << 10;
++        assert_eq!(root_bridge_window(boundary - reach - 1, reach), None);
++        assert_eq!(root_bridge_window(boundary - reach, reach), None);
++        assert_eq!(root_bridge_window(boundary - 1, reach), Some((boundary - reach, 2 * reach)));
++        assert_eq!(root_bridge_window(boundary, reach), None);
++        assert_eq!(root_bridge_window(boundary - 1, 0), None);
++        assert_eq!(root_bridge_window(u64::MAX - 1, reach), None);
++    }
+ }
+ 
+ /// For device-removed reports: the copy of title memory whose host range
+@@ -9048,4 +9108,4 @@ mod held_tests {
+         assert!(super::exact_spare_most(true) > 0);
+         assert!(super::exact_spare_most(true) < super::exact_spare_most(false));
+     }
+-}
+\ No newline at end of file
++}

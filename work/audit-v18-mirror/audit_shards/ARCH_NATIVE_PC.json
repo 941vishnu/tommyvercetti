@@ -1,0 +1,190 @@
+{
+  "architect_id": "ARCH_NATIVE_PC",
+  "domain_summary": "Cross-correlating Shards S16, S18, S10A, S10B, S19, and S20 against live source verification reveals that CNF-Larp-gemini already possesses high-value reverse-engineered build-1.0.2.1 foundations (direct LookInputBlock radian camera injection, world-map raycast mouse, 10-zone DualSense trigger/lightbar decoding, WASAPI PadHaptics submix capture, Scaleform vector prompt redrawing, and zero-SDK FSR 4.1.2 / Anti-Lag 2 / HDR10 / XMA2 / XGameSave layers), so wholesale crate replacement would destroy console ABI fidelity and 84,072-entry PSO cache compatibility. Instead, user-visible 'console port' symptoms trace directly to five cross-shard architectural bottlenecks: (1) Input & Trigger Pipeline Split: loading SDL3.dll bypasses host::Host and kills native DualSense adaptive triggers/lightbar while omitting SDL_RumbleGamepadTriggers and Xbox Series impulse-trigger vehicle_notch support; PadState::pressed()'s 25% threshold hijacks light 1-25% analog pedal feathering back to MnK deadzone floors (0.24) in ControlsMode::Auto; raw 1:1 mouse and vehicle hooks remain opt-in while keyboard_driving defaults off (broken live toggle) with 0.0/1.0 step-function pedals/steering and AutoCenterMode::On camera fighting; and 15.6 ms OS sleep quantization + 244 GetAsyncKeyState syscalls/poll + startup-frozen Scaleform prompts degrade high-Hz PC responsiveness. (2) Display, HDR10, VRR & RX 9070 XT Latency Lockout: native display mode patching in run.rs is hardcoded to (3440,1440)|(5120,1440) with OnceLock restart-only resolutions, 50% default upscale ratio, and 1080->1072 GRID=16 truncation; hdr.rs hardcodes EnumAdapters1(0)/EnumOutputs(0) (breaking on 9950X3D2 iGPU + RX 9070 XT dGPU) while fsrfg, dlssfg, mvfg, and overlay::encode misclassify R10G10B10A2_UNORM HDR10 PQ as SDR sRGB (corrupting FSR 4 FG optical flow and blasting F10/F9 overlays at ~6,000-8,200 nits); Anti-Lag 2 defaults OFF and is force-disabled during FSR 4 FG; and frame.rs/dlssfg::pacer use coarse sleeps with off-by-default even pacing and double command-list submission on a single Direct queue. (3) F10 UX & Overlay Stalls: F10 defaults to a 76-col keyboard-only text box, drops key-rebinding and live mouse sensitivity in the modern UI, repaints 33 MB 4K GDI DIBs + present-thread scalar CPU resampling (squeeze) + per-update upload buffers, and exits via unsafe std::process::exit(0). (4) Audio & Save Thread Serialization: single-thread XMA2 + Mutex<BTreeMap> APU heap (&mut aliasing UB), title-thread scalar opus_pure/VecDeque SRC and muted stereo/512-sample chad.dll convolution, permanent mute when Windows Spatial Audio is unconfigured, Bluetooth PadHaptics mixer mutex locks, and synchronous FlushFileBuffers inside XGameSave*Async. (5) 9950X3D2 CCD0 Execution Tax & Safety Hazards: 53,246 out-of-line TLS call/ret thunks, 17,508 per-draw mfences + global SETTERS mutex, disabled title async compute + TLS HashMap thunks on subrender workers 5..7, foreign-thread C++ ECS/map pointer UAF races, single-slot FrameGen InputCopies GPU clobbering, nested VEH crashes in crash::emulate_amd_only, and missing AMD DRED 1.2 crash dumps. All recommended rewrites and surgical fixes are 100% pso_cache_safe.",
+  "stability_and_correctness_fixes": [
+    {
+      "file_and_lines": "crates\\larp-gpu\\src\\dlssfg.rs:L782, L846-L908 (and crates\\larp-gpu\\src\\slfg.rs:L805-L809)",
+      "fix": "Replace static COPIES: Mutex<Option<Arc<InputCopies>>> with a 4-slot ring buffer [Option<Arc<InputCopies>>; 4] indexed by an atomic dispatch counter (matching hudless.rs's 4-slot ring) so overlapping in-flight frames never overwrite depth or motion-vector textures still awaiting FrameGen evaluation.",
+      "hazard": "CRITICAL GPU race / TDR hang (0x887A0006) & ghosting: input_copies() returns a single shared InputCopies texture pair across all frames. When frame N+1 records and submits its upscaler command list while frame N awaits presentation, frame N+1 transitions those exact ID3D12Resources to COPY_DEST and overwrites frame N's depth and motion vectors in-flight.",
+      "id": "FIX-01"
+    },
+    {
+      "file_and_lines": "crates\\larp-gpu\\src\\fsrfg.rs:L59-L61, L162-L182, L356; crates\\larp-gpu\\src\\dlssfg.rs:L1670; crates\\larp-gpu\\src\\mvfg.rs:L439-L441, L619-L621; crates\\larp-gpu\\src\\overlay.rs:L338-L345, L566-L604, L756-L766",
+      "fix": "Recognize DXGI_FORMAT_R10G10B10A2_UNORM when hdr::hdr_active() is true across fsrfg (pass FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE, const TRANSFER_PQ: u32 = 1, and [min_nits, max_nits] from hdr::display_info()), dlssfg (ColorBuffersHDR = 1), and mvfg (PQ EOTF/OETF). Route Content::Panel overlays through the HDR-aware GPU blend shader (or apply BT.709->BT.2020 + paper_white + ST.2084 PQ in encode(), and multiply Rgba16f scRGB by paper_white / 80.0), plus use fractional f32 DPI scaling for Place::Middle instead of integer 1440/1080 = 1x clamping.",
+      "hazard": "CRITICAL HDR10 corruption: hdr::apply_swap_chain activates HDR10 PQ/BT.2020 on R10G10B10A2_UNORM, but all three frame generators only test R16G16B16A16_FLOAT, interpolating non-linear ST.2084 PQ code values as gamma-2.2 sRGB. Simultaneously, overlay::encode writes raw linearly scaled 8->10-bit sRGB into PQ backbuffers, blasting F10/F9 white text at ~6,000-8,200 nits in wrong primaries.",
+      "id": "FIX-02"
+    },
+    {
+      "file_and_lines": "crates\\larp-hle\\src\\mapmouse.rs:L279-L336, L383-L389, L824-L831, L941-L950; crates\\larp-hle\\src\\vehicle.rs:L361-L394, L433-L447, L673-L697; crates\\larp-hle\\src\\mousehook.rs:L308-L333",
+      "fix": "Prohibit dereferencing title C++ heap/ECS objects from Win32 UI or gameinput: poll threads. Evaluate is_map_active_at() exclusively on the title's map thread inside map_update_entered/map_cam_returned (clearing an AtomicBool in map_unbind_or_dtor_entered), and sample seat, cinematic, unarmed, and radial_wheel inside the title's hooked camera/update tick (look_entered), publishing a single packed AtomicU32 snapshot for lock-free readers.",
+      "hazard": "HIGH TOCTOU Use-After-Free crash: foreign threads (Win32 message pump and gameinput: poll) asynchronously load and chase vtables/fields through LIVE_MAP_HANDLER, LIVE_MAP_CAM, C++ ECS entity pools, and HUD quick-select tables with zero synchronization against MAP_DTOR_ENTRY or entity despawn on title threads.",
+      "id": "FIX-03"
+    },
+    {
+      "file_and_lines": "crates\\larp-hle\\src\\settings\\extra.rs:L393-L411; crates\\larp-hle\\src\\modules\\lifecycle.rs:L117, L322-L352",
+      "fix": "Route settings::extra::restart() through lifecycle::end_title(\"settings restart\", Box::new(|| lifecycle::relaunch(...))) while stripping SET_BY_MENU env vars inside relaunch and passing LARP_RELAUNCHED_FROM so wait_for_previous() serializes file access. Extend lifecycle::SUSPEND_DEADLINE from 1s to 8s and wait for active xgamesave/storage commits before TerminateProcess.",
+      "hazard": "CRITICAL save-corruption & file-lock race: F10 menu restart spawns a new larp.exe and immediately calls std::process::exit(0), skipping GDK suspend/autosave notifications and wait_for_previous() handle handoff; meanwhile end_title's 1-second watchdog calls TerminateProcess mid-FlushFileBuffers if disk or AV latency exceeds 1s.",
+      "id": "FIX-04"
+    },
+    {
+      "file_and_lines": "crates\\larp-loader\\src\\crash.rs:L131-L347, L352-L362; crates\\larp-loader\\src\\console_insn.rs:L498-L680",
+      "fix": "Delete the duplicate legacy emulate_amd_only, clwb_len, clwb_loop, and sse4a functions in crash.rs and remove the L360-L362 fallback so console_insn::emulate is sole authority. Additionally, detect unsupported CLWB/CLZERO/SSE4A/RDPRU via CPUID at load time and statically NOP/redirect clwb and clzero loops ahead of time.",
+      "hazard": "CRITICAL nested VEH fault: when title code executes clzero (0f 01 fc) on an unmapped or read-only RAX, console_insn::emulate safely checks writable_end() and returns 0 to report the title crash, but crash::handler falls through to emulate_amd_only (L142) which executes write_bytes(0, 64) unchecked\u2014raising a nested EXCEPTION_ACCESS_VIOLATION inside the exception handler (plus sse4a fails to zero XMM High qwords).",
+      "id": "FIX-05"
+    },
+    {
+      "file_and_lines": "crates\\larp-hle\\src\\mousehook.rs:L51-L54, L130-L188, L201-L249; crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs:L2249-L2260, L2357-L2397, L2567-L2581, L2728-L2733, L2839",
+      "fix": "(1) Key mousehook::BLEND_LATCH on the title's engine tick clock ENGINE_TIME_MS (base + 0x0abb_ef40) instead of a 1.5 ms wall-clock window so multi-camera hip/ADS/1P transitions in <30 FPS ticks never drop mouse motion. (2) Route mouse deltas while wheel_open == true through a sticky unit-circle accumulator (drag_step/drag_output, centered on open) instead of the 40 ms decaying smooth_mouse_stick. (3) Drain WHEEL_ACCUM in 120-unit (WHEEL_DELTA) compare_exchange steps preserving sub-120 remainder and emit paced 24 ms down/up pulses per notch.",
+      "hazard": "HIGH aim/UI control bugs: (1) CPU preemption >1.5 ms between two LookInputBlock pulls in the same engine tick drops aim flicks during ADS blends; (2) pausing the mouse for 40 ms on a Weapon/Radio Wheel slot snaps the cursor back to center; (3) WHEEL_ACCUM.swap(0) misfires on 15-unit high-res free-spin brushes and collapses multi-notch scrolls into a single 100 ms long press.",
+      "id": "FIX-06"
+    },
+    {
+      "file_and_lines": "crates\\larp-gpu\\src\\hdr.rs:L21-L145; crates\\larp-gpu\\src\\slfg.rs:L314-L346, L370-L379",
+      "fix": "Query HDR capabilities and nits from swap_chain.GetContainingOutput() -> IDXGIOutput6::GetDesc1 (refreshed into atomics on swapchain creation, resize, and WM_DISPLAYCHANGE rather than startup OnceLocks), and enumerate Streamline's adapter via IDXGIFactory6::EnumAdapterByGpuPreference(DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE).",
+      "hazard": "HIGH dual-GPU / multi-monitor breakage: EnumAdapters1(0) and EnumOutputs(0) query the Ryzen 9 9950X3D2 integrated Radeon iGPU or primary SDR monitor instead of the RX 9070 XT dGPU or secondary HDR display, silently forcing SDR fallback and failing Streamline LUID capability checks.",
+      "id": "FIX-07"
+    },
+    {
+      "file_and_lines": "crates\\larp-game\\src\\hooks.rs:L1126-L1189; crates\\larp-hle\\src\\modules\\gameinput\\haptics.rs:L135-L183, L228-L290, L513-L542",
+      "fix": "(1) Provide an HLE COM fallback wrapper for ISpatialAudioClient / ActivateAudioInterfaceAsync (or hook aud_engine_init_devices_q) that falls back to standard shared-mode WASAPI IAudioClient stereo/7.1 downmix when Windows Spatial Sound is unconfigured, preventing permanent aud_engine_set_no_output_q(1) mute. (2) In haptics.rs, set ACTIVE = true only while a 4-channel USB WASAPI endpoint is actively open in player::play(), and replace RING_STATE: Mutex<Option<Ring>> on the real-time mixer thread with a lock-free power-of-2 SPSC ring buffer.",
+      "hazard": "HIGH audio loss & real-time mixer priority inversion: PCs that have never toggled Windows Sonic/Atmos fail ISpatialAudioClient init and run completely muted for the entire session; meanwhile haptics::output_step permanently locks a std::sync::Mutex on the real-time audio mixer thread every 5.33 ms even over Bluetooth DualSense where no USB audio endpoint exists.",
+      "id": "FIX-08"
+    },
+    {
+      "file_and_lines": "apps\\larp\\src\\mips.rs:L493-L499, L2535-L2560; apps\\larp\\src\\hud_virtual.rs:L58-L60; crates\\larp-loader\\src\\threads.rs:L237-L324; crates\\larp-loader\\src\\vehicle_notch.rs:L56-L114, L268-L277",
+      "fix": "(1) Add `if cache == 0 { return 0; }` in mips::bc_level0 before writing to cache+0..0x4508, and remove the unconditional 5-second sleep under g_tex_mip_lock in mips::unreached. (2) Use AtomicU8::store(1, Release) on reset_request in hud_virtual::frame_begins. (3) Replace heap Vec allocations inside .CRT$XLAV on_thread (DLL_THREAD_ATTACH/DETACH) with fixed stack arrays. (4) Clear vehicle_notch::PAD with Release/Acquire ordering on pad disconnect and call FlushInstructionCache on JIT page and patched .text site in vehicle_notch::install().",
+      "hazard": "HIGH crash & deadlock hazards: unchecked null return from new16(0x4508) in bc_level0 causes wild writes to 0x0..0x4508; heap allocation inside early .CRT$XLAV TLS detach callbacks risks CRT heap deadlock/corruption; vehicle_notch dereferences dangling PAD+0x4c after controller disconnect and omits FlushInstructionCache after JIT patching.",
+      "id": "FIX-09"
+    },
+    {
+      "file_and_lines": "crates\\larp-gpu\\src\\tdr.rs:L19-L54, L88-L99; crates\\larp-gpu\\src\\aftermath.rs:L47, L144; crates\\larp-gpu\\src\\framecapture_gpt.rs:L453-L540; crates\\larp-gpu\\src\\loopreport.rs:L80-L91; crates\\larp-hle\\src\\firstperson.rs:L37-L52; crates\\larp-hle\\src\\modules\\xgameui.rs:L133-L221",
+      "fix": "(1) Add vendor-agnostic D3D12 Agility SDK DRED 1.2 auto-breadcrumb + page-fault GPU VA JSON dump support in tdr.rs/aftermath.rs for AMD RX 9070 XT (where NvAPI Aftermath aborts with 0xBAD0_0003) and warn when TdrDelay < 10s in diagnostic runs. (2) Update last_* counters in framecapture_gpt only after try_send succeeds, and validate loop_report_read(d).is_some() before zeroing shared UAV dwords in loopreport.rs. (3) Let V/VIEW cycle exit firstperson::selecting cleanly without cross-polluting foot/vehicle SAVED view indices, and parent xgameui dialogs to the main HWND with dark theme + pad A/B handling.",
+      "hazard": "MEDIUM diagnostic & UX correctness gaps: RX 9070 XT has zero automated GPU hang crash dumps on 0x887A0006; framecapture_gpt loses cumulative wait deltas on channel full; loopreport races GPU UAV stores; firstperson overwrites the in-game camera-cycle key and writes stale on-foot camera modes into vehicles; and XGameUi spawns unparented Win95 modal dialogs behind borderless windows.",
+      "id": "FIX-10"
+    }
+  ],
+  "top_surgical_optimizations": [
+    {
+      "exact_change": "In crates\\larp-loader\\src\\tls.rs, allocate two low Win32 TLS slots (s_val, s_ptr < 64) via TlsAlloc() at startup; on main thread init and DLL_THREAD_ATTACH (threads::on_thread), store the thread's title static TLS block pointer in TEB->TlsSlots[s_val] and &TEB->TlsSlots[s_val] in TEB->TlsSlots[s_ptr] (gs:[0x1480 + s_ptr * 8]). Rewrite all 53,246 9-byte `mov r64, gs:[0x58]` instructions in-place to `mov r64, gs:[0x1480 + s_ptr * 8]` (`65 REX 8B ModRM 25 disp32`) instead of `call thunks[reg]; nop4`.",
+      "expected_gain": "Eliminates tens of thousands of out-of-line call/ret pairs, 4-byte NOPs, and 16-stub RSB/BTB indirect-return mispredictions per frame across 17,508-draw scenes (~0.3-0.6 ms CCD0 CPU reduction on znver5).",
+      "file_and_lines": "crates\\larp-loader\\src\\tls.rs:L89-L156; crates\\larp-loader\\src\\threads.rs:L240-L279",
+      "id": "OPT-01",
+      "pso_cache_safe": true,
+      "title": "Replace 53,246 Out-of-Line Static TLS call/ret Thunks with Exact 9-Byte In-Place TEB gs:[disp32] Loads"
+    },
+    {
+      "exact_change": "In crates\\larp-gpu\\src\\antilag.rs, default WANTED to true when host D3D12 device VendorId == 0x1002 (AMD) and skip LoadLibraryW(\"nvapi64.dll\") in reflex.rs on non-NVIDIA adapters. Change antilag::should_run(wanted, fg_enabled) to keep Anti-Lag 2 active during manual-swapchain FSR 4 Frame Generation (NO_SWAP_CHAIN), pass user frame caps via ApiDataV1::max_fps, and remove the per-tick GIVING: Mutex<()> lock on the single update thread.",
+      "expected_gain": "Cuts end-to-end input-to-photon latency by ~15-35 ms on Radeon RX 9070 XT both natively and with FSR 4.1.2 Frame Generation enabled.",
+      "file_and_lines": "crates\\larp-gpu\\src\\antilag.rs:L112-L267; crates\\larp-gpu\\src\\reflex.rs:L143, L258-L263; crates\\larp-game\\src\\settings.rs:L84-L85",
+      "id": "OPT-02",
+      "pso_cache_safe": true,
+      "title": "Auto-Enable AMD Anti-Lag 2 on RX 9070 XT and Keep Input-Thread Pacing Active Alongside FSR 4 Frame Generation"
+    },
+    {
+      "exact_change": "In crates\\larp-hle\\src\\modules\\gameinput.rs:L195-L200, split PadState::pressed() thresholds so triggers trigger activity at > 0.05 (post inner-deadzone) / > 30.0/255.0 (~0.118) while sticks use > 0.18; in with_keys (L368-L379) and State::poll (L876-L888), never overlay MnK fallback stick/trigger values onto a connected physical pad slot in ControlsMode::Auto unless typed.pressed() actually fired. Add configurable trigger inner/outer deadzone normalization + gamma curve (default 1.35) in sdl.rs:L349-L369 and gameinput.rs:L1600-L1614.",
+      "expected_gain": "Completely fixes controller-to-MnK hijacking, prompt flickering, and 0.24 stick jumps during 1-25% gentle pedal feathering, while giving smooth progressive low-end LT/RT pedal modulation.",
+      "file_and_lines": "crates\\larp-hle\\src\\modules\\gameinput.rs:L193-L234, L368-L379, L870-L888, L1600-L1614; crates\\larp-hle\\src\\modules\\gameinput\\sdl.rs:L349-L369",
+      "id": "OPT-03",
+      "pso_cache_safe": true,
+      "title": "Fix PadState::pressed() 25% Trigger Blindspot, Prevent with_keys Analog Axis Hijacking, and Add LT/RT Response Curves"
+    },
+    {
+      "exact_change": "(1) In crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs and apps\\larp\\src\\run.rs:L269-L275, default direct 1:1 mouse camera (LARP_MOUSE_CAMERA=direct), keyboard_driving = true, and vehicle_auto_center = AutoCenterMode::Auto (1.5s mouse-idle hold) when MnK is active. (2) In crates\\larp-hle\\src\\vehicle.rs:L198-L225, always store BASE on build 1.0.2.1 and sync vehicle::set_keyboard_driving() inside mouse::sync_atomics so F10 toggles work live. (3) In settings\\extra.rs:L269-L299, wire sensitivity, invert_y, wheel_invert, and vehicle_auto_center to live gameinput::mouse::set_* APIs.",
+      "expected_gain": "Instant out-of-the-box raw 1:1 mouse aiming, W/S/A/D driving without camera-spring fighting, and zero-restart mouse sensitivity / control tuning in the modern F10 menu.",
+      "file_and_lines": "crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs:L137-L139, L968-L1002, L1307-L1317; crates\\larp-hle\\src\\vehicle.rs:L198-L225; crates\\larp-hle\\src\\settings\\extra.rs:L39-L54, L269-L299; apps\\larp\\src\\run.rs:L269-L275, L705-L771",
+      "id": "OPT-04",
+      "pso_cache_safe": true,
+      "title": "Enable Raw 1:1 Mouse Look, Keyboard Driving & Auto-Center::Auto by Default and Fix Live F10 Mouse/Driving Updates"
+    },
+    {
+      "exact_change": "In crates\\larp-loader\\src\\after.rs:L34-L129, leak immutable Site structs at boot and embed *const Site directly in `mov r11, imm64`, deleting SITES: Mutex<Vec<Site>> and packing 24-byte stubs into shared executable pages. In crates\\larp-loader\\src\\replay.rs:L59-L269, add an assembly fast-path for dirty-only setters (`entry.dirty != 0`) using `lock or` on DIRTY_ROWS + direct jmp, replace 64B `rep movsq` with 4x `movups`, inline the TLS byte swap in assembly, and gate REPLAYED.fetch_add behind `#[cfg(feature = \"diagnostics\")]`.",
+      "expected_gain": "Eliminates 2 global Mutex locks per `call_after` viewport/state hook and cuts 96-setter replay overhead by ~4-5x during 17,508-draw submission prep on CCD0.",
+      "file_and_lines": "crates\\larp-loader\\src\\after.rs:L34-L129; crates\\larp-loader\\src\\replay.rs:L59-L269",
+      "id": "OPT-05",
+      "pso_cache_safe": true,
+      "title": "Eliminate Global Mutex Locks in after::call_after and Fast-Path 96 State-Setter Thunks in replay.rs"
+    },
+    {
+      "exact_change": "In crates\\larp-gpu\\src\\frame.rs:L42-L242 and crates\\larp-gpu\\src\\dlssfg.rs:L2501-L2535, enable even_pacing by default, store clock interval in an AtomicU64 + OnceLock-cached LARP_FRAME_RATE (removing 5 Mutex locks/frame), replace std::thread::sleep and pacer()'s 500 \u00b5s fence-polling Condvar loop with CreateWaitableTimerExW(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) + ID3D12Fence::SetEventOnCompletion, add \"uncapped\" (0) and 72/90/144/165/180/360 Hz to settings.rs:L268-L287, and query real monitor refresh rates in dxgi::modes().",
+      "expected_gain": "Eliminates ~1-2 ms OS sleep jitter and 14 ms / 45 ms catch-up interval microstutters on high-Hz VRR displays and stabilizes FSR 4 / DLSS-G optical-flow pacing.",
+      "file_and_lines": "crates\\larp-gpu\\src\\frame.rs:L42-L242; crates\\larp-gpu\\src\\dlssfg.rs:L2501-L2535; crates\\larp-gpu\\src\\dxgi.rs:L224-L247; crates\\larp-game\\src\\settings.rs:L268-L287",
+      "id": "OPT-06",
+      "pso_cache_safe": true,
+      "title": "High-Resolution Waitable Timer + Fence-Event Frame Pacing, Default Even Pacing, and Uncapped/VRR Refresh Modes"
+    },
+    {
+      "exact_change": "In crates\\larp-gpu\\src\\dlssfg.rs:L2095-L2308, append the Shown::Generated(0) backbuffer copy/plane-composite directly onto the tail of the FrameGen command list instead of opening and submitting a second command list via p.show() on the same queue; in crates\\larp-gpu\\src\\fsrfg.rs:L303-L317, enable RDNA 4 async compute (`allow_async: true` with cross-queue fence sync).",
+      "expected_gain": "Halves per-present ExecuteCommandLists/Signal kernel transitions (2 -> 1) and overlaps ~0.8-1.5 ms of FSR 4.1.2 FG compute work on RX 9070 XT ACE queues.",
+      "file_and_lines": "crates\\larp-gpu\\src\\dlssfg.rs:L1337-L1401, L2095-L2308; crates\\larp-gpu\\src\\fsrfg.rs:L303-L317",
+      "id": "OPT-07",
+      "pso_cache_safe": true,
+      "title": "Merge Double Command-List Submission in dlssfg::present and Enable RDNA 4 Async Compute for FSR 4.1.2 FG"
+    },
+    {
+      "exact_change": "(1) In crates\\larp-gpu\\build.rs:L9-L16, define `NDEBUG` on non-debug builds and pass `/arch:AVX512` / `-march=znver5` when compiling `D3D12MemAlloc.cpp`. (2) In crates\\larp-gpu\\src\\made.rs:L21-L56, fast-exit via a cached atomic unless DEBUG tracing/diagnostics is enabled. (3) In crates\\larp-gpu\\src\\hudless.rs:L123-L264, precompute `is_interface_composite: bool` and `logged_hudless_other: AtomicBool` on HostPipeline and replace triple-mutex texture lookup with a 4-bit atomic mask. (4) In fsr.rs:L488-L545 and dlss.rs:L1569-L1573, gate `JITTER` mutex behind `diagnostics` and use stack arrays + cached resource descs.",
+      "expected_gain": "Strips C++ runtime assertions from every D3D12MA TLSF suballocation, removes cross-CCD global Mutex locks on every D3D12 object creation and hudless draw, and eliminates ~6-10 heap allocs + 9 COM GetDesc() calls per frame on CCD0.",
+      "file_and_lines": "crates\\larp-gpu\\build.rs:L9-L16; crates\\larp-gpu\\src\\made.rs:L21-L56; crates\\larp-gpu\\src\\hudless.rs:L123-L264; crates\\larp-gpu\\src\\fsr.rs:L488-L545; crates\\larp-gpu\\src\\dlss.rs:L1569-L1573",
+      "id": "OPT-08",
+      "pso_cache_safe": true,
+      "title": "Strip Release Assertions in D3D12MA (NDEBUG + znver5) and Eliminate Per-Frame/Per-Draw Mutexes & Allocs in made, hudless, and fsr"
+    },
+    {
+      "exact_change": "(1) In crates\\larp-gpu\\src\\dlss.rs:L76, L297-L304, default `ASKED_SCALE` to Quality (`0.6667`, `0x3F2AAAAB`) instead of 50% Performance (`0.5`), and bypass `GRID = 16` vertical truncation when `scale >= 0.995` so 1920x1080 / 2560x1080 Native AA renders at exact 1:1 1080 height instead of blurring 1072->1080. (2) In crates\\larp-gpu\\src\\dof.rs:L1-L149, wire a live `LARP_DOF` / F10 setting (`On`/`Off`) that elides autofocus/classify/prefilter/bokeh dispatches and substitutes the title's pre-created `CS_SkipPrefilterColor_396b0e7d` / `CS_SkipComposite_a818a0ae` PSOs. (3) In apps\\larp\\src\\hooks.rs:L900-L902, L1993-L2006, add an Ultra Texture Distance multiplier (`pc_distance_factor = 0.25..0.5`) and raise `--stream-budget` ceiling on >=16 GiB VRAM GPUs.",
+      "expected_gain": "Crisp out-of-the-box PC image quality, true 1:1 1080p Native AA, ~0.4-0.8 ms GPU savings when disabling console autofocus DoF, and elimination of console mip pop-in on 16 GiB RX 9070 XT.",
+      "file_and_lines": "crates\\larp-gpu\\src\\dlss.rs:L76-L304; crates\\larp-gpu\\src\\dof.rs:L1-L149; apps\\larp\\src\\hooks.rs:L900-L902, L1977-L2026",
+      "id": "OPT-09",
+      "pso_cache_safe": true,
+      "title": "Default FSR 4 Quality Scale, Fix 1072->1080 Native AA Blur, Wire Zero-PSO-Miss DoF Toggle, and Unlock 16 GiB VRAM Mip Distance"
+    },
+    {
+      "exact_change": "(1) In crates\\larp-hle\\src\\modules\\audio.rs:L233-L297, auto-enable APU working-set locking when host RAM >= 24 GiB and grow process working-set quota strictly by page-aligned `size` (plus one-time 64 MiB margin) instead of adding `max(2*size, 64 MiB)` on every tiny `ApuAlloc`. (2) In crates\\larp-hle\\src\\modules\\bink.rs:L181-L220 and runtime.rs:L179-L192, add an `INTRO_DONE: AtomicBool` fast-path and `OnceLock<Title>` to remove per-frame Bink mutex locks and PathBuf clones. (3) In crates\\larp-hle\\src\\modules\\gameinput\\playstation.rs:L843, L1070, L1719-L1785, replace the unconditional 2s `SetupDiGetClassDevsW` scan loop with event-driven `CM_Register_Notification`, index trigger rumble atomically by `device.index`, and increment the 4-bit BT report `0x31` sequence counter.",
+      "expected_gain": "Eliminates long-session audio page-fault crackle on 32 GiB PCs without working-set quota runaway, stops 2-second kernel PnP device-tree enumeration churn, fixes multi-pad rumble cross-talk, and removes per-frame Bink mutex overhead.",
+      "file_and_lines": "crates\\larp-hle\\src\\modules\\audio.rs:L233-L297; crates\\larp-hle\\src\\modules\\bink.rs:L181-L220; crates\\larp-hle\\src\\runtime.rs:L179-L192; crates\\larp-hle\\src\\modules\\gameinput\\playstation.rs:L342-L355, L842-L845, L1070, L1719-L1785",
+      "id": "OPT-10",
+      "pso_cache_safe": true,
+      "title": "Auto-Lock APU Audio Pages Without 64 MiB/Alloc Quota Inflation, Event-Driven HID Notifications, and Lock-Free Bink/Runtime Queries"
+    }
+  ],
+  "warranted_rewrites": [
+    {
+      "effort_and_risk": "Medium effort (3-5 days across larp-hle, larp-loader, larp-game, apps/larp); Low risk because reverse-engineered title hooks (mousehook.rs, mapmouse.rs, ps5_trigger.rs, prompts SWF vector shapes) are preserved intact while refactoring host polling, SDL3 FFI bindings, and live state plumbing.",
+      "expected_gain": "<= 1 ms input latency (down from 8-15.6 ms), zero steady-state allocations and ~30,500 fewer Win32 syscalls/sec on CCD0, 100% DualSense adaptive triggers + lightbar + Xbox Series impulse trigger 70%-throttle notch under SDL3, smooth progressive keyboard & analog trigger driving modulation, and instant live KBM <-> Controller glyph hot-switching.",
+      "id": "RW-01",
+      "native_pc_rewrite_architecture": "Unify Host Input, Triggers, Vehicle Envelopes & Dynamic Prompts: (1) Extend sdl.rs FFI bindings with SDL_RumbleGamepadTriggers, SDL_SendGamepadEffect, SDL_SetGamepadLED, and vendor/PID queries: route 47-byte DualSense adaptive-trigger/lightbar payloads directly via SDL_SendGamepadEffect (single HID owner, zero contention), route params[2..4] + vehicle_notch source 1937662562 to SDL_RumbleGamepadTriggers / GameInput for Xbox Series Impulse Triggers, and zero motors/effects in gameinput::shutdown(). (2) Replace 8 ms/1 ms std::thread::sleep polling on CCD0 with a CCD1-pinned 1 kHz high-resolution waitable timer (or lock-free on-demand snapshot sampling in current_reading), an event-driven 256-bit atomic WM_INPUT/WM_KEY* bitmap (eliminating 244 GetAsyncKeyState syscalls/poll), inline [KeyState; 16] inside a 64-slot fixed Reading ring arena (zero Box/Vec allocations), and dt-aware progressive attack/release pedal & speed-sensitive steering envelopes (with walk_vks 50% cruise feathering) in mnk_pad. (3) Replace OnceLock prompt state in larp-game/src/prompts/hook.rs and run.rs with RwLock-backed live Scaleform DEFINE_SHAPE_3 buffers + Mouse/Scroll vector contours that hot-switch frame-to-frame on active device or live F10 key rebinds.",
+      "pso_cache_safe": true,
+      "subsystem": "Unified Low-Latency PC Input, SDL3 Adaptive/Impulse Triggers, Progressive Vehicle Controls & Dynamic Prompts",
+      "target_files": "crates\\larp-hle\\src\\modules\\gameinput.rs, crates\\larp-hle\\src\\modules\\gameinput\\sdl.rs, crates\\larp-hle\\src\\modules\\gameinput\\mouse.rs, crates\\larp-hle\\src\\vehicle.rs, crates\\larp-loader\\src\\vehicle_notch.rs, crates\\larp-game\\src\\prompts\\hook.rs, apps\\larp\\src\\run.rs",
+      "why_current_design_hits_a_wall": "The input stack split into mutually exclusive backends and console startup latches: loading SDL3.dll bypasses host::Host and silently kills the entire PlayStation adaptive-trigger/lightbar HID stack while omitting Xbox impulse triggers; SDL_TIMER_RESOLUTION=0 + thread::sleep(8ms) quantizes input to ~64 Hz while burning 244 GetAsyncKeyState syscalls and 4+ heap allocations per poll on CCD0; keyboard driving outputs unsmoothed 0.0/1.0 step functions; and Scaleform prompts are baked once into OnceLock memory at startup."
+    },
+    {
+      "effort_and_risk": "Medium effort (3-4 days across apps/larp, larp-gpu, larp-hle, larp-game); Low-Medium risk (requires careful verification of the title's 48-callback frame-reset path on ResizeBuffers and source-camera FOV offset before Viewports projection build).",
+      "expected_gain": "True native arbitrary/ultrawide/16:10/1440p output without wasted internal 4K UI/postfx passes or process restarts, native PC FOV control compatible with FSR 4 / DLSS Frame Generation, full mouse-driven F10 modern settings UI with key rebinding, and elimination of 33 MB 4K CPU GDI allocations + 0.8-2.5 ms present-thread stalls + 20 Hz USER32 kernel lock contention.",
+      "id": "RW-02",
+      "native_pc_rewrite_architecture": "Native PC Display & GPU-Accelerated Interactive Overlay Pipeline: (1) Generalize hooks::ultrawide_output into hooks::native_output_mode(w, h) in apps/larp/src/run.rs & hooks.rs for ALL PC resolutions (2560x1440, 16:10, 21:9, 32:9, custom borderless), updating both SDR (+0x0615_c100) and HDR mode descriptors and activating hud_virtual::install whenever w*9 != h*16; replace OnceLocks in output_mode.rs / NATIVE_OUTPUT with atomics hooked into the title's render_frame_begins reset request + DXGI ResizeBuffers; dynamically populate F10 resolutions from IDXGIOutput mode enumeration; and hook source-camera FOV pre-projection. (2) Make modern tabbed F10 UI (look.rs) the PC default, port all key-rebind/profile rows from menu.rs, unlock OS cursor with full mouse hit-testing (hover, click, dropdowns, scroll wheel), moveVK_F9 detection off the present thread into WndProc, and render F10/F9 panels via a CCD1 worker feeding a persistent 3-slot D3D12 upload ring into the unified HDR10/scRGB-correct GPU bilinear blend pass (deleting 33 MB 4K GDI DIB creation and scalar CPU squeeze()).",
+      "pso_cache_safe": true,
+      "subsystem": "Arbitrary Live PC Display/Ultrawide/FOV Pipeline & GPU-Rendered Mouse-Driven F10 Settings Overlay",
+      "target_files": "apps\\larp\\src\\run.rs, apps\\larp\\src\\hooks.rs, apps\\larp\\src\\hud_virtual.rs, crates\\larp-gpu\\src\\output_mode.rs, crates\\larp-gpu\\src\\overlay.rs, crates\\larp-gpu\\src\\overlay\\perf.rs, crates\\larp-hle\\src\\settings\\look.rs, crates\\larp-hle\\src\\settings\\menu.rs, crates\\larp-hle\\src\\settings\\extra.rs, crates\\larp-game\\src\\settings.rs",
+      "why_current_design_hits_a_wall": "Display modes are gated by a 2-resolution whitelist `(3440, 1440) | (5120, 1440)` and startup `OnceLock`s, while the F10 settings overlay defaults to a 76-col keyboard-only console box, lacks key rebinding and mouse clicks in the modern UI, repaints 33.1 MB 4K GDI bitmaps on CPU per cursor move, runs scalar 2-pass f32 resampling and fresh D3D12 upload buffer allocations synchronously on the DXGI present thread, and polls USER32 syscalls at 20 Hz on Present."
+    },
+    {
+      "effort_and_risk": "Medium effort (3-4 days inside crates/larp-hle/src/modules/{audio,apu,dsp,xgamesave}.rs); Low risk as all four modules sit behind clean GDK/HLE C ABI boundaries with deterministic unit-test coverage.",
+      "expected_gain": "Eliminates 50+ voice shootout XMA2 ring underruns/crackling, removes per-256B global mutex contention and &'a mut [u8] UB, restores muted stereo/512-sample convolution reverb, offloads Opus/SRC/FFT CPU bursts from CCD0 title threads onto znver5 AVX-512 CCD1 workers, and eliminates 50-420 ms autosave frame hitches.",
+      "id": "RW-03",
+      "native_pc_rewrite_architecture": "Hardware-Matched Async Audio Coprocessor & Non-Blocking XTaskQueue Save Engine: (1) Reserve a single contiguous 1-2 GiB VirtualAlloc aperture for the 32-bit APU address space in audio.rs so ApuMapApuAddress / ApuMapVirtualAddress become lock-free O(1) base+offset pointer arithmetic returning raw *mut u8 (closing the aliasing &mut [u8] UB and deleting HEAP: Mutex<BTreeMap>), backed by a 2-4 thread CCD1 work-stealing XMA2 decoder pool. (2) In apu.rs, split per-stream state from a lock-free completion ring, offload PROCESS packets to CCD1 workers signaling connection.event, and replace scalar opus_pure + VecDeque linear interpolation with SIMD libopus + znver5 AVX-512 8-tap polyphase windowed-sinc resampling. (3) In dsp.rs, implement stereo (channels == 2) and 512-frame (1024-pt rfft) convolution in ConvolutionState using Half-Size Real FFT + AVX-512 FMA partition accumulation. (4) In xgamesave.rs, dispatch all *Async operations onto the caller's XTaskQueue via xasync::pending_with and cache container byte totals in memory instead of full-tree disk scans on every commit.",
+      "pso_cache_safe": true,
+      "subsystem": "Lock-Free APU Aperture, Multi-Core AVX-512 XMA2/Opus/Convolution Audio Engine & Async XTaskQueue Saves",
+      "target_files": "crates\\larp-hle\\src\\modules\\audio.rs, crates\\larp-hle\\src\\modules\\apu.rs, crates\\larp-hle\\src\\modules\\dsp.rs, crates\\larp-hle\\src\\modules\\xgamesave.rs, crates\\larp-hle\\src\\modules\\xpackage.rs",
+      "why_current_design_hits_a_wall": "Xbox Series X offloads XMA2, Opus, SRC, and convolution reverb to dedicated SHAPE/APU silicon and runs XGameSave I/O asynchronously, whereas larp-hle funnels all XMA2 voices through 1 thread locking a BTreeMap twice per 256-byte block, runs scalar opus_pure + linear VecDeque SRC + mono-1024-only complex FFT synchronously on CCD0 title sound threads (silently zeroing stereo/512-sample DSP streams), and executes FlushFileBuffers + full directory walks synchronously inside XGameSave*Async calls."
+    },
+    {
+      "effort_and_risk": "Medium-High effort (4-5 days in apps/larp/src/{subrender,heap_events}.rs with exact build-1.0.2.1 binary structure verification); Medium risk mitigated by existing prologue assertions and diagnostic counters.",
+      "expected_gain": "Saves ~0.6-1.2 ms/frame of CCD0 CPU submission prep in 17,508-draw shootouts (+10-18% 1% low FPS), eliminates phase-barrier stragglers on subrender workers 5..7+, and restores title-level RDNA 4 async compute overlap on Radeon RX 9070 XT.",
+      "id": "RW-04",
+      "native_pc_rewrite_architecture": "Inline Subrender State-Track Expansion + Lock-Free Striped Material Synchronization: (1) In subrender.rs, grow the title's texture state-track allocation at creation (matching existing grown arrays at L770-L791) and widen the worker/context track-slot bitmask so 8-12 CCD0 subrender workers AND the title's async compute engine access state records inline in 1 instruction (`mov r12, [r13 + rdi*8]`), deleting all out-of-line 6-XMM-saving assembly thunks, TLS RefCell<FastMap> borrows, Box::leak growth, and the async-compute disable patch. (2) In heap_events.rs, replace the per-draw `fence(SeqCst)` + global `SETTERS: Mutex<Vec<usize>>` + `Condvar::notify_all()` with a 1024-slot cache-aligned `AtomicU32` stripe table (`(material >> 6) & 0x3FF`, WaitOnAddress only on active setter collision), and replace the O(N) Rust `without_unheld` pre-pass over every render view's draw list with a 28-byte `vmovdqu`+`vpmovmskb` `0x80` empty-slot binary probe-exit cave (matching hooks::tint_lookup_exit). (3) Also refactor diagnostics-mode `cardzones.rs` and `copystat.rs` to use shared per-queue query/readback rings and thread-local stat stripes so profiling runs don't perturb dual-CCD Infinity Fabric timings.",
+      "pso_cache_safe": true,
+      "subsystem": "Subrender Inline Worker/Async-Compute Scaling & Lock-Free Draw/View Heap Tracking on 9950X3D2 CCD0",
+      "target_files": "apps\\larp\\src\\subrender.rs, apps\\larp\\src\\heap_events.rs, crates\\larp-gpu\\src\\cardzones.rs, crates\\larp-gpu\\src\\copystat.rs",
+      "why_current_design_hits_a_wall": "In 27.5 FPS (17,508-draw) night shootouts, subrender.rs disables RDNA 4 async compute completely to fit 8 workers into a 12-slot console cap while trapping workers 5..7 in ~60-instruction XMM-saving TLS HashMap thunks on every texture touch; simultaneously, heap_events.rs executes 17,508 serializing `mfence`s/frame, locks a single global SETTERS mutex across all 8 workers whenever any streaming thread updates a material, and walks every visible instance 3 times per camera/shadow view."
+    }
+  ]
+}
